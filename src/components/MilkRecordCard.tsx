@@ -1,0 +1,268 @@
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import React from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+
+import { CardShadow, Palette, Radii, Spacing, Typography } from '@/constants/theme';
+import { formatCurrency, formatLiters, formatPercent, formatShortDate } from '@/services/analytics';
+import type { MilkBillRecord } from '@/types/dairy';
+
+interface MilkRecordCardProps {
+  record: MilkBillRecord;
+  currencySymbol?: string;
+  onPress?: (record: MilkBillRecord) => void;
+}
+
+export function MilkRecordCard({
+  record,
+  currencySymbol = '₹',
+  onPress,
+}: MilkRecordCardProps) {
+  const isMorning = record.shift === 'Morning';
+
+  return (
+    <Pressable
+      onPress={onPress ? () => onPress(record) : undefined}
+      disabled={!onPress}
+      accessibilityRole={onPress ? 'button' : undefined}
+      accessibilityLabel={`Bill ${record.billNumber}, ${record.quantityLiters} liters, ${formatCurrency(record.totalAmount, currencySymbol)}`}
+      style={({ pressed }) => [
+        styles.card,
+        CardShadow,
+        pressed && onPress && styles.pressed,
+      ]}>
+      <View style={styles.headerRow}>
+        <View style={styles.dateShiftRow}>
+          <View
+            style={[
+              styles.shiftBadge,
+              isMorning ? styles.morningBadge : styles.eveningBadge,
+            ]}>
+            <MaterialCommunityIcons
+              name={isMorning ? 'weather-sunny' : 'weather-night'}
+              size={14}
+              color={isMorning ? Palette.warning : Palette.primaryDark}
+            />
+            <Text
+              style={[
+                styles.shiftText,
+                { color: isMorning ? Palette.warning : Palette.primaryDark },
+              ]}>
+              {record.shift}
+            </Text>
+          </View>
+          <Text style={styles.dateText}>{formatShortDate(record.collectionDate)}</Text>
+        </View>
+
+        <View style={styles.badgesRow}>
+          {record.isDemo ? (
+            <View style={styles.demoBadge}>
+              <Text style={styles.demoBadgeText}>DEMO</Text>
+            </View>
+          ) : (
+            <View style={styles.localBadge}>
+              <MaterialCommunityIcons name="database-check" size={12} color={Palette.success} />
+              <Text style={styles.localBadgeText}>Saved Locally</Text>
+            </View>
+          )}
+        </View>
+      </View>
+
+      <View style={styles.mainMetricsRow}>
+        <View style={styles.metricCol}>
+          <Text style={styles.metricCaption}>Milk Quantity</Text>
+          <Text style={styles.litersValue}>{formatLiters(record.quantityLiters)}</Text>
+          <Text style={styles.milkTypeText}>
+            {record.milkType} Milk • {record.billNumber}
+          </Text>
+        </View>
+
+        <View style={styles.amountCol}>
+          <Text style={styles.metricCaption}>Payment Amount</Text>
+          <Text style={styles.amountValue}>
+            {formatCurrency(record.totalAmount, currencySymbol)}
+          </Text>
+          <Text style={styles.rateText}>
+            {formatCurrency(record.ratePerLiter, currencySymbol)}/L
+          </Text>
+        </View>
+      </View>
+
+      <View style={styles.qualityRow}>
+        <View style={styles.qualityPill}>
+          <Text style={styles.qualityLabel}>FAT</Text>
+          <Text style={styles.qualityValue}>{formatPercent(record.fatPercent)}</Text>
+        </View>
+        <View style={styles.qualityPill}>
+          <Text style={styles.qualityLabel}>SNF</Text>
+          <Text style={styles.qualityValue}>{formatPercent(record.snfPercent)}</Text>
+        </View>
+        <View style={styles.qualityPill}>
+          <Text style={styles.qualityLabel}>PROTEIN</Text>
+          <Text style={styles.qualityValue}>{formatPercent(record.proteinPercent)}</Text>
+        </View>
+        {onPress ? (
+          <View style={styles.chevronWrap}>
+            <MaterialCommunityIcons
+              name="chevron-right"
+              size={22}
+              color={Palette.primary}
+            />
+          </View>
+        ) : null}
+      </View>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  card: {
+    backgroundColor: Palette.surface,
+    borderRadius: Radii.lg,
+    borderWidth: 1,
+    borderColor: Palette.border,
+    padding: Spacing.lg,
+    gap: Spacing.md,
+  },
+  pressed: {
+    backgroundColor: Palette.surfaceMuted,
+  },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+    flexWrap: 'wrap',
+  },
+  dateShiftRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  shiftBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 4,
+    borderRadius: Radii.pill,
+  },
+  morningBadge: {
+    backgroundColor: Palette.warningTint,
+  },
+  eveningBadge: {
+    backgroundColor: Palette.primaryTint,
+  },
+  shiftText: {
+    ...Typography.caption,
+    fontWeight: '700',
+  },
+  dateText: {
+    ...Typography.label,
+    color: Palette.textPrimary,
+  },
+  badgesRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+  },
+  demoBadge: {
+    backgroundColor: Palette.primaryTint,
+    borderWidth: 1,
+    borderColor: Palette.primaryTintBorder,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 3,
+    borderRadius: Radii.pill,
+  },
+  demoBadgeText: {
+    ...Typography.caption,
+    fontSize: 11,
+    fontWeight: '700',
+    color: Palette.primary,
+  },
+  localBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: Palette.successTint,
+    borderWidth: 1,
+    borderColor: Palette.successBorder,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 3,
+    borderRadius: Radii.pill,
+  },
+  localBadgeText: {
+    ...Typography.caption,
+    fontSize: 11,
+    fontWeight: '700',
+    color: Palette.success,
+  },
+  mainMetricsRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    gap: Spacing.md,
+  },
+  metricCol: {
+    flex: 1,
+  },
+  amountCol: {
+    alignItems: 'flex-end',
+  },
+  metricCaption: {
+    ...Typography.caption,
+    color: Palette.textMuted,
+  },
+  litersValue: {
+    ...Typography.title,
+    fontSize: 22,
+    color: Palette.primaryDark,
+    marginTop: 2,
+  },
+  milkTypeText: {
+    ...Typography.caption,
+    color: Palette.textSecondary,
+    marginTop: 2,
+  },
+  amountValue: {
+    ...Typography.title,
+    fontSize: 22,
+    color: Palette.success,
+    marginTop: 2,
+  },
+  rateText: {
+    ...Typography.caption,
+    color: Palette.textSecondary,
+    marginTop: 2,
+  },
+  qualityRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    paddingTop: Spacing.sm,
+    borderTopWidth: 1,
+    borderTopColor: Palette.border,
+  },
+  qualityPill: {
+    flex: 1,
+    backgroundColor: Palette.surfaceMuted,
+    borderRadius: Radii.sm,
+    paddingVertical: 6,
+    paddingHorizontal: Spacing.sm,
+    alignItems: 'center',
+  },
+  qualityLabel: {
+    ...Typography.caption,
+    fontSize: 10,
+    color: Palette.textMuted,
+    fontWeight: '700',
+  },
+  qualityValue: {
+    ...Typography.label,
+    color: Palette.textPrimary,
+    marginTop: 1,
+  },
+  chevronWrap: {
+    paddingLeft: Spacing.xs,
+    justifyContent: 'center',
+  },
+});
