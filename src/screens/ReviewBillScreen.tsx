@@ -1,9 +1,11 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -23,6 +25,13 @@ import { useAuth } from '@/context/AuthContext';
 import { useDairy } from '@/context/DairyContext';
 import { formatCurrency } from '@/services/analytics';
 import { getMilkRecordById } from '@/services/database';
+import { doesLocalBillImageExist } from '@/services/imageStorage';
+import {
+  getPendingScanDraft,
+  removePendingScanDraft,
+  type PendingScanDraft,
+} from '@/services/scanDraftStore';
+import { buildReceiptStoragePath } from '@/services/supabase';
 import type {
   FarmerProfile,
   MilkBillInput,
@@ -30,11 +39,13 @@ import type {
   MilkShift,
   MilkType,
 } from '@/types/dairy';
+import type { FieldConfidence, OcrConfidenceMap, OcrFieldKey } from '@/types/ocr';
 
 interface FormErrors {
   billNumber?: string;
   collectionDate?: string;
   societyName?: string;
+  farmerName?: string;
   quantityLiters?: string;
   fatPercent?: string;
   snfPercent?: string;
@@ -51,78 +62,175 @@ function getTodayIso(): string {
   return `${y}-${m}-${d}`;
 }
 
+function buildConfidenceMap(draft: PendingScanDraft | null): OcrConfidenceMap {
+  if (!draft?.extraction) {
+    return {};
+  }
+  const ex = draft.extraction;
+  return {
+    farmerName: ex.farmerName.confidence,
+    farmerCode: ex.farmerCode.confidence,
+    societyName: ex.societyName.confidence,
+    billNumber: ex.billNumber.confidence,
+    collectionDate: ex.collectionDate.confidence,
+    shift: ex.shift.confidence,
+    milkType: ex.milkType.confidence,
+    quantityLiters: ex.quantityLiters.confidence,
+    fatPercent: ex.fatPercent.confidence,
+    snfPercent: ex.snfPercent.confidence,
+    proteinPercent: ex.proteinPercent.confidence,
+    ratePerLiter: ex.ratePerLiter.confidence,
+    totalAmount: ex.totalAmount.confidence,
+  };
+}
+
 interface ReviewBillFormProps {
   existingRecord: MilkBillRecord | null;
+  scanDraft: PendingScanDraft | null;
   profile: FarmerProfile;
   onSaveRecord: (input: MilkBillInput) => Promise<MilkBillRecord>;
+  onCheckDuplicate: (params: {
+    billNumber: string;
+    collectionDate: string;
+    shift: MilkShift;
+    totalAmount: number;
+    excludeId?: string;
+  }) => Promise<MilkBillRecord | null>;
   onRemoveRecord: (id: string) => Promise<void>;
 }
 
 function ReviewBillForm({
   existingRecord,
+  scanDraft,
   profile,
   onSaveRecord,
+  onCheckDuplicate,
   onRemoveRecord,
 }: ReviewBillFormProps) {
   const router = useRouter();
-  const { isSignedIn, user } = useAuth();
+  const { isSignedIn, user, supabaseConfig } = useAuth();
   const today = getTodayIso();
+  const extraction = scanDraft?.extraction ?? null;
+  const isOcrMode = Boolean(scanDraft);
+  const confidenceMap = buildConfidenceMap(scanDraft);
 
   const [billNumber, setBillNumber] = useState(
-    existingRecord ? existingRecord.billNumber : `BILL-${today.replaceAll('-', '').slice(2)}`
+    existingRecord
+      ? existingRecord.billNumber
+      : extraction
+        ? (extraction.billNumber.value ?? '')
+        : `BILL-${today.replaceAll('-', '').slice(2)}`
   );
   const [collectionDate, setCollectionDate] = useState(
-    existingRecord ? existingRecord.collectionDate : today
+    existingRecord
+      ? existingRecord.collectionDate
+      : extraction
+        ? (extraction.collectionDate.value ?? '')
+        : today
   );
   const [shift, setShift] = useState<MilkShift>(
-    existingRecord ? existingRecord.shift : 'Morning'
+    existingRecord
+      ? existingRecord.shift
+      : extraction?.shift.value ?? 'Morning'
   );
   const [milkType, setMilkType] = useState<MilkType>(
-    existingRecord ? existingRecord.milkType : profile.preferredMilkType
+    existingRecord
+      ? existingRecord.milkType
+      : extraction?.milkType.value ?? profile.preferredMilkType
   );
   const [societyName, setSocietyName] = useState(
-    existingRecord ? existingRecord.societyName : profile.societyName
+    existingRecord
+      ? existingRecord.societyName
+      : extraction
+        ? (extraction.societyName.value ?? '')
+        : profile.societyName
+  );
+  const [farmerName, setFarmerName] = useState(
+    existingRecord
+      ? existingRecord.farmerName
+      : extraction
+        ? (extraction.farmerName.value ?? '')
+        : profile.farmerName
   );
   const [farmerCode, setFarmerCode] = useState(
-    existingRecord ? existingRecord.farmerCode : profile.farmerCode
+    existingRecord
+      ? existingRecord.farmerCode
+      : extraction
+        ? (extraction.farmerCode.value ?? '')
+        : profile.farmerCode
   );
   const [quantityLiters, setQuantityLiters] = useState(
-    existingRecord ? String(existingRecord.quantityLiters) : ''
+    existingRecord
+      ? String(existingRecord.quantityLiters)
+      : extraction?.quantityLiters.value !== null &&
+          extraction?.quantityLiters.value !== undefined
+        ? String(extraction.quantityLiters.value)
+        : ''
   );
   const [fatPercent, setFatPercent] = useState(
-    existingRecord ? String(existingRecord.fatPercent) : ''
+    existingRecord
+      ? String(existingRecord.fatPercent)
+      : extraction?.fatPercent.value !== null &&
+          extraction?.fatPercent.value !== undefined
+        ? String(extraction.fatPercent.value)
+        : ''
   );
   const [snfPercent, setSnfPercent] = useState(
-    existingRecord ? String(existingRecord.snfPercent) : ''
+    existingRecord
+      ? String(existingRecord.snfPercent)
+      : extraction?.snfPercent.value !== null &&
+          extraction?.snfPercent.value !== undefined
+        ? String(extraction.snfPercent.value)
+        : ''
   );
   const [proteinPercent, setProteinPercent] = useState(
     existingRecord && existingRecord.proteinPercent !== null
       ? String(existingRecord.proteinPercent)
-      : ''
+      : extraction?.proteinPercent.value !== null &&
+          extraction?.proteinPercent.value !== undefined
+        ? String(extraction.proteinPercent.value)
+        : ''
   );
   const [ratePerLiter, setRatePerLiter] = useState(
-    existingRecord ? String(existingRecord.ratePerLiter) : ''
+    existingRecord && existingRecord.ratePerLiter !== null
+      ? String(existingRecord.ratePerLiter)
+      : extraction?.ratePerLiter.value !== null &&
+          extraction?.ratePerLiter.value !== undefined
+        ? String(extraction.ratePerLiter.value)
+        : ''
   );
   const [totalAmount, setTotalAmount] = useState(
-    existingRecord ? String(existingRecord.totalAmount) : ''
+    existingRecord
+      ? String(existingRecord.totalAmount)
+      : extraction?.totalAmount.value !== null &&
+          extraction?.totalAmount.value !== undefined
+        ? String(extraction.totalAmount.value)
+        : ''
   );
   const [notes, setNotes] = useState(existingRecord ? existingRecord.notes : '');
 
   const [errors, setErrors] = useState<FormErrors>({});
   const [saving, setSaving] = useState(false);
+  const [showRawText, setShowRawText] = useState(false);
+  const [showImageModal, setShowImageModal] = useState(false);
 
-  const handleCalculateTotal = () => {
-    const qty = Number(quantityLiters);
-    const rate = Number(ratePerLiter);
-    if (Number.isFinite(qty) && qty > 0 && Number.isFinite(rate) && rate > 0) {
-      setTotalAmount((qty * rate).toFixed(2));
-      setErrors((prev) => ({ ...prev, totalAmount: undefined }));
-    } else {
-      Alert.alert(
-        'Enter Quantity & Rate',
-        'Please enter valid positive numbers for Quantity (Liters) and Rate per Liter first.'
-      );
+  const attachedImageUri =
+    scanDraft?.localImageUri ?? existingRecord?.localImageUri ?? null;
+  const imageAvailableOnDisk = doesLocalBillImageExist(attachedImageUri);
+
+  const getAttentionBadge = (
+    key: OcrFieldKey,
+    currentVal: string
+  ): 'missing' | 'uncertain' | undefined => {
+    if (!isOcrMode) return undefined;
+    const conf: FieldConfidence | undefined = confidenceMap[key];
+    if (!currentVal.trim() && (conf === 'missing' || !conf)) {
+      return 'missing';
     }
+    if (conf === 'uncertain') {
+      return 'uncertain';
+    }
+    return undefined;
   };
 
   const validateForm = (): boolean => {
@@ -139,89 +247,162 @@ function ReviewBillForm({
     }
 
     const qty = Number(quantityLiters);
-    if (!quantityLiters.trim() || !Number.isFinite(qty) || qty <= 0) {
-      nextErrors.quantityLiters = 'Enter milk quantity greater than 0.';
+    if (!quantityLiters.trim() || !Number.isFinite(qty) || qty <= 0 || qty > 5000) {
+      nextErrors.quantityLiters = 'Enter milk quantity between 0.1 and 5000 L.';
     }
 
     const fat = Number(fatPercent);
-    if (!fatPercent.trim() || !Number.isFinite(fat) || fat <= 0 || fat > 15) {
-      nextErrors.fatPercent = 'Enter Fat % between 0.1 and 15.';
+    if (!fatPercent.trim() || !Number.isFinite(fat) || fat <= 0 || fat > 20) {
+      nextErrors.fatPercent = 'Enter Fat % between 0.1 and 20.';
     }
 
     const snf = Number(snfPercent);
-    if (!snfPercent.trim() || !Number.isFinite(snf) || snf <= 0 || snf > 15) {
-      nextErrors.snfPercent = 'Enter SNF % between 0.1 and 15.';
+    if (!snfPercent.trim() || !Number.isFinite(snf) || snf <= 0 || snf > 20) {
+      nextErrors.snfPercent = 'Enter SNF % between 0.1 and 20.';
     }
 
     if (proteinPercent.trim()) {
       const protein = Number(proteinPercent);
-      if (!Number.isFinite(protein) || protein <= 0 || protein > 10) {
+      if (!Number.isFinite(protein) || protein <= 0 || protein > 15) {
         nextErrors.proteinPercent = 'Enter valid Protein % or leave blank.';
       }
     }
 
-    const rate = Number(ratePerLiter);
-    if (!ratePerLiter.trim() || !Number.isFinite(rate) || rate <= 0) {
-      nextErrors.ratePerLiter = 'Enter rate per liter greater than 0.';
+    if (ratePerLiter.trim()) {
+      const rate = Number(ratePerLiter);
+      if (!Number.isFinite(rate) || rate <= 0 || rate > 500) {
+        nextErrors.ratePerLiter = 'Enter valid rate per liter or leave blank.';
+      }
     }
 
     const total = Number(totalAmount);
     if (!totalAmount.trim() || !Number.isFinite(total) || total <= 0) {
-      nextErrors.totalAmount = 'Enter payment amount greater than 0.';
+      nextErrors.totalAmount = 'Enter printed payment amount greater than 0.';
     }
 
     setErrors(nextErrors);
     return Object.keys(nextErrors).length === 0;
   };
 
-  const handleSave = async () => {
-    if (!validateForm()) {
-      return;
-    }
-
+  const performSave = async () => {
     setSaving(true);
     try {
       const isEditingDemo = existingRecord?.isDemo ?? false;
+      const entrySource = existingRecord
+        ? existingRecord.entrySource
+        : scanDraft
+          ? 'ocr_scan'
+          : 'manual_draft';
+
+      const ownerUserId =
+        existingRecord?.userId !== undefined
+          ? existingRecord.userId
+          : (user?.id ?? null);
+
+      let receiptImagePath = existingRecord?.receiptImagePath ?? null;
+      if (!receiptImagePath && attachedImageUri && ownerUserId) {
+        const cleanExt = attachedImageUri.split('.').pop()?.split('?')[0] || 'jpg';
+        receiptImagePath = buildReceiptStoragePath(
+          ownerUserId,
+          collectionDate.trim(),
+          `${billNumber.trim()}.${cleanExt}`
+        );
+      }
+
       await onSaveRecord({
         id: existingRecord?.id,
+        userId: ownerUserId,
         billNumber,
         collectionDate,
         shift,
         milkType,
         societyName,
+        farmerName: farmerName.trim(),
         farmerCode: farmerCode.trim() || profile.farmerCode,
         quantityLiters: Number(quantityLiters),
         fatPercent: Number(fatPercent),
         snfPercent: Number(snfPercent),
         proteinPercent: proteinPercent.trim() ? Number(proteinPercent) : null,
-        ratePerLiter: Number(ratePerLiter),
+        ratePerLiter: ratePerLiter.trim() ? Number(ratePerLiter) : null,
         totalAmount: Number(totalAmount),
+        localImageUri: attachedImageUri,
+        receiptImagePath,
+        ocrRawText:
+          extraction?.rawText ?? existingRecord?.ocrRawText ?? null,
         isDemo: isEditingDemo,
-        entrySource: isEditingDemo ? 'demo' : 'manual_draft',
+        entrySource,
         syncStatus: isEditingDemo ? 'demo_sample' : 'local_only',
         notes,
       });
 
-      Alert.alert('Saved Locally', 'Milk bill details have been saved in SQLite.', [
-        {
-          text: 'OK',
-          onPress: () => {
-            if (router.canGoBack()) {
-              router.back();
-            } else {
+      if (scanDraft) {
+        removePendingScanDraft(scanDraft.id);
+      }
+
+      Alert.alert(
+        'Saved Locally',
+        'Verified milk bill details and receipt reference have been saved in SQLite.',
+        [
+          {
+            text: 'OK',
+            onPress: () => {
               router.replace('/(tabs)/history');
-            }
+            },
           },
-        },
-      ]);
+        ]
+      );
     } catch (err) {
+      // Scanned image remains persisted on disk and attached in UI so retry never loses it.
       Alert.alert(
         'Save Failed',
-        err instanceof Error ? err.message : 'Unable to save milk bill.'
+        err instanceof Error
+          ? `${err.message} Your scanned bill image is still preserved.`
+          : 'Unable to save milk bill. Your scanned image is preserved.'
       );
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleSavePress = async () => {
+    if (!validateForm()) {
+      return;
+    }
+
+    const total = Number(totalAmount);
+    const duplicate = await onCheckDuplicate({
+      billNumber: billNumber.trim(),
+      collectionDate: collectionDate.trim(),
+      shift,
+      totalAmount: total,
+      excludeId: existingRecord?.id,
+    });
+
+    if (duplicate) {
+      Alert.alert(
+        'Possible Duplicate Bill',
+        `A record (${duplicate.billNumber} on ${duplicate.collectionDate}, ${duplicate.shift}) with ${formatCurrency(duplicate.totalAmount, profile.currencySymbol)} already exists. Save anyway?`,
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Save Anyway', onPress: () => void performSave() },
+        ]
+      );
+      return;
+    }
+
+    if (isOcrMode) {
+      Alert.alert(
+        'Confirm Bill Details',
+        `Save verified bill ${billNumber.trim()} (${quantityLiters.trim()} L, Fat ${fatPercent.trim()}%, SNF ${snfPercent.trim()}%, Total ${formatCurrency(total, profile.currencySymbol)}) to SQLite?`,
+        [
+          { text: 'Review Again', style: 'cancel' },
+          { text: 'Confirm & Save', onPress: () => void performSave() },
+        ]
+      );
+      return;
+    }
+
+    await performSave();
   };
 
   const handleDelete = () => {
@@ -229,7 +410,7 @@ function ReviewBillForm({
 
     Alert.alert(
       'Delete Bill Record?',
-      `Remove ${existingRecord.billNumber} from local storage?`,
+      `Remove ${existingRecord.billNumber} and any attached local receipt photo?`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -271,31 +452,118 @@ function ReviewBillForm({
             title="Sample Demo Bill"
             message="This is sample demo data for testing. Changes you save are stored locally in SQLite on your phone."
           />
+        ) : scanDraft?.ocrError ? (
+          <DemoBanner
+            tone="warning"
+            title="OCR Did Not Complete"
+            message={`${scanDraft.ocrError} Your receipt photo is attached below so you can verify and enter details manually.`}
+          />
+        ) : isOcrMode ? (
+          <DemoBanner
+            title="Verify OCR Bill Details"
+            message="Fields highlighted in amber were not clearly printed or could not be recognized. Check every number against your bill photo before saving."
+          />
         ) : (
-            <DemoBanner
-              title="Manual Entry Mode"
-              message="Enter or verify bill numbers manually. Camera OCR scanning and Supabase receipt upload will arrive in Phase 3."
-            />
+          <DemoBanner
+            title="Manual Entry Mode"
+            message="Enter printed bill details directly from your milk society receipt. Nothing is saved until you confirm."
+          />
         )}
+
+        {extraction?.warnings.map((warning) => (
+          <DemoBanner
+            key={warning}
+            tone="warning"
+            title="Verification Check"
+            message={warning}
+          />
+        ))}
+
+        {attachedImageUri ? (
+          <View style={[styles.sectionCard, CardShadow]}>
+            <View style={styles.imageHeaderRow}>
+              <Text style={styles.sectionTitle}>Scanned Bill Receipt</Text>
+              {imageAvailableOnDisk ? (
+                <Pressable
+                  onPress={() => setShowImageModal(true)}
+                  accessibilityRole="button"
+                  style={({ pressed }) => [styles.zoomBtn, pressed && styles.pressed]}>
+                  <MaterialCommunityIcons
+                    name="magnify-plus-outline"
+                    size={16}
+                    color={Palette.primary}
+                  />
+                  <Text style={styles.zoomBtnText}>Enlarge</Text>
+                </Pressable>
+              ) : null}
+            </View>
+
+            {imageAvailableOnDisk ? (
+              <Pressable
+                onPress={() => setShowImageModal(true)}
+                accessibilityRole="button"
+                accessibilityLabel="Enlarge scanned milk bill photo">
+                <Image
+                  source={{ uri: attachedImageUri }}
+                  style={styles.receiptPreview}
+                  contentFit="contain"
+                />
+              </Pressable>
+            ) : (
+              <View style={styles.missingImageBox}>
+                <MaterialCommunityIcons
+                  name="image-broken-variant"
+                  size={28}
+                  color={Palette.warning}
+                />
+                <Text style={styles.missingImageText}>
+                  Original scanned image file is no longer available on this device.
+                </Text>
+              </View>
+            )}
+
+            {extraction?.rawText || existingRecord?.ocrRawText ? (
+              <View style={styles.rawTextBlock}>
+                <Pressable
+                  onPress={() => setShowRawText((prev) => !prev)}
+                  accessibilityRole="button"
+                  style={styles.rawTextToggle}>
+                  <Text style={styles.rawTextToggleLabel}>
+                    {showRawText ? 'Hide Recognized OCR Text' : 'View Recognized OCR Text'}
+                  </Text>
+                  <MaterialCommunityIcons
+                    name={showRawText ? 'chevron-up' : 'chevron-down'}
+                    size={18}
+                    color={Palette.primary}
+                  />
+                </Pressable>
+                {showRawText ? (
+                  <Text style={styles.rawTextContent} selectable>
+                    {extraction?.rawText || existingRecord?.ocrRawText}
+                  </Text>
+                ) : null}
+              </View>
+            ) : null}
+          </View>
+        ) : null}
 
         <View style={[styles.totalBanner, CardShadow]}>
           <View>
-            <Text style={styles.totalLabel}>Total Payment Amount</Text>
+            <Text style={styles.totalLabel}>Printed Bill Payment</Text>
             <Text style={styles.totalValue}>
-              {formatCurrency(displayTotal, profile.currencySymbol)}
+              {displayTotal > 0
+                ? formatCurrency(displayTotal, profile.currencySymbol)
+                : 'Not entered'}
             </Text>
           </View>
-          <Pressable
-            onPress={handleCalculateTotal}
-            accessibilityRole="button"
-            style={({ pressed }) => [styles.calcPill, pressed && styles.pressed]}>
+          <View style={styles.societyBadge}>
             <MaterialCommunityIcons
-              name="calculator-variant-outline"
-              size={16}
-              color={Palette.primary}
+              name="receipt-text-check-outline"
+              size={18}
+              color={Palette.success}
             />
-            <Text style={styles.calcPillText}>Qty × Rate</Text>
-          </Pressable>
+            <Text style={styles.societyBadgeText}>Society Calculated</Text>
+          </View>
         </View>
 
         <View style={[styles.sectionCard, CardShadow]}>
@@ -309,6 +577,7 @@ function ReviewBillForm({
                 onChangeText={setBillNumber}
                 placeholder="BILL-261208"
                 error={errors.billNumber}
+                attentionBadge={getAttentionBadge('billNumber', billNumber)}
               />
             </View>
             <View style={styles.halfField}>
@@ -318,11 +587,17 @@ function ReviewBillForm({
                 onChangeText={setCollectionDate}
                 placeholder="2026-12-08"
                 error={errors.collectionDate}
+                attentionBadge={getAttentionBadge('collectionDate', collectionDate)}
               />
             </View>
           </View>
 
-          <Text style={styles.selectorLabel}>Shift</Text>
+          <View style={styles.selectorHeader}>
+            <Text style={styles.selectorLabel}>Milk Session</Text>
+            {isOcrMode && confidenceMap.shift !== 'high' ? (
+              <Text style={styles.selectorHint}>Verify session</Text>
+            ) : null}
+          </View>
           <View style={styles.chipRow}>
             {(['Morning', 'Evening'] as const).map((option) => {
               const selected = shift === option;
@@ -347,7 +622,12 @@ function ReviewBillForm({
             })}
           </View>
 
-          <Text style={styles.selectorLabel}>Milk Type</Text>
+          <View style={styles.selectorHeader}>
+            <Text style={styles.selectorLabel}>Milk Type</Text>
+            {isOcrMode && confidenceMap.milkType !== 'high' ? (
+              <Text style={styles.selectorHint}>Verify milk type</Text>
+            ) : null}
+          </View>
           <View style={styles.chipRow}>
             {(['Buffalo', 'Cow', 'Mixed'] as const).map((option) => {
               const selected = milkType === option;
@@ -378,18 +658,33 @@ function ReviewBillForm({
             onChangeText={setSocietyName}
             placeholder="Society Name"
             error={errors.societyName}
+            attentionBadge={getAttentionBadge('societyName', societyName)}
           />
 
-          <FormField
-            label="Farmer Code"
-            value={farmerCode}
-            onChangeText={setFarmerCode}
-            placeholder="FM-1042"
-          />
+          <View style={styles.rowFields}>
+            <View style={styles.halfField}>
+              <FormField
+                label="Farmer Name"
+                value={farmerName}
+                onChangeText={setFarmerName}
+                placeholder="Farmer Name"
+                attentionBadge={getAttentionBadge('farmerName', farmerName)}
+              />
+            </View>
+            <View style={styles.halfField}>
+              <FormField
+                label="Farmer Code / ID"
+                value={farmerCode}
+                onChangeText={setFarmerCode}
+                placeholder="FM-1042"
+                attentionBadge={getAttentionBadge('farmerCode', farmerCode)}
+              />
+            </View>
+          </View>
         </View>
 
         <View style={[styles.sectionCard, CardShadow]}>
-          <Text style={styles.sectionTitle}>Milk Quantity & Quality</Text>
+          <Text style={styles.sectionTitle}>Milk Quantity, Quality & Payment</Text>
 
           <View style={styles.rowFields}>
             <View style={styles.halfField}>
@@ -401,17 +696,21 @@ function ReviewBillForm({
                 unit="L"
                 keyboardType="decimal-pad"
                 error={errors.quantityLiters}
+                attentionBadge={getAttentionBadge('quantityLiters', quantityLiters)}
               />
             </View>
             <View style={styles.halfField}>
               <FormField
-                label="Rate per Liter"
+                label="Rate / Litre (Optional)"
                 value={ratePerLiter}
                 onChangeText={setRatePerLiter}
-                placeholder="58.40"
+                placeholder="If printed"
                 unit={`${profile.currencySymbol}/L`}
                 keyboardType="decimal-pad"
                 error={errors.ratePerLiter}
+                attentionBadge={
+                  confidenceMap.ratePerLiter === 'uncertain' ? 'uncertain' : undefined
+                }
               />
             </View>
           </View>
@@ -426,6 +725,7 @@ function ReviewBillForm({
                 unit="%"
                 keyboardType="decimal-pad"
                 error={errors.fatPercent}
+                attentionBadge={getAttentionBadge('fatPercent', fatPercent)}
               />
             </View>
             <View style={styles.halfField}>
@@ -437,6 +737,7 @@ function ReviewBillForm({
                 unit="%"
                 keyboardType="decimal-pad"
                 error={errors.snfPercent}
+                attentionBadge={getAttentionBadge('snfPercent', snfPercent)}
               />
             </View>
           </View>
@@ -444,24 +745,28 @@ function ReviewBillForm({
           <View style={styles.rowFields}>
             <View style={styles.halfField}>
               <FormField
-                label="Protein (Optional)"
+                label="Protein (If Printed)"
                 value={proteinPercent}
                 onChangeText={setProteinPercent}
-                placeholder="3.6"
+                placeholder="Optional"
                 unit="%"
                 keyboardType="decimal-pad"
                 error={errors.proteinPercent}
+                attentionBadge={
+                  confidenceMap.proteinPercent === 'uncertain' ? 'uncertain' : undefined
+                }
               />
             </View>
             <View style={styles.halfField}>
               <FormField
-                label="Payment Amount"
+                label="Total Amount"
                 value={totalAmount}
                 onChangeText={setTotalAmount}
                 placeholder="1080.40"
                 unit={profile.currencySymbol}
                 keyboardType="decimal-pad"
                 error={errors.totalAmount}
+                attentionBadge={getAttentionBadge('totalAmount', totalAmount)}
               />
             </View>
           </View>
@@ -477,24 +782,36 @@ function ReviewBillForm({
 
         <View style={styles.cloudNoticeCard}>
           <MaterialCommunityIcons
-            name={isSignedIn ? 'cloud-check-outline' : 'cloud-off-outline'}
+            name={
+              isSignedIn && supabaseConfig.isConfigured
+                ? 'cloud-check-outline'
+                : 'cloud-off-outline'
+            }
             size={20}
-            color={isSignedIn ? Palette.success : Palette.textSecondary}
+            color={
+              isSignedIn && supabaseConfig.isConfigured
+                ? Palette.success
+                : Palette.textSecondary
+            }
           />
           <Text style={styles.cloudNoticeText}>
-            {isSignedIn && user
-              ? `Signed in as ${user.email}. Saving stores this bill locally in SQLite; cloud sync arrives in Phase 3.`
-              : 'Not signed in to Supabase. Saving stores this bill locally in SQLite.'}
+            {isSignedIn && user && supabaseConfig.isConfigured
+              ? `Signed in as ${user.email}. Record and receipt photo are stored locally in SQLite and prepared for Phase 4 Supabase sync.`
+              : 'Supabase cloud sync is disabled until configured and signed in. Verified records and scanned bill photos are stored safely offline in SQLite.'}
           </Text>
         </View>
 
         <View style={styles.actionsWrap}>
           <AppButton
-            label="Save to Phone (SQLite)"
+            label={
+              isOcrMode
+                ? 'Confirm & Save Verified Bill'
+                : 'Save to Phone (SQLite)'
+            }
             icon="content-save-check-outline"
             variant="success"
             loading={saving}
-            onPress={() => void handleSave()}
+            onPress={() => void handleSavePress()}
           />
           {existingRecord ? (
             <AppButton
@@ -506,17 +823,56 @@ function ReviewBillForm({
           ) : null}
         </View>
       </ScrollView>
+
+      {attachedImageUri && imageAvailableOnDisk ? (
+        <Modal
+          visible={showImageModal}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setShowImageModal(false)}>
+          <View style={styles.modalBackdrop}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Scanned Milk Bill</Text>
+              <Pressable
+                onPress={() => setShowImageModal(false)}
+                accessibilityRole="button"
+                accessibilityLabel="Close full image preview"
+                style={styles.modalCloseBtn}>
+                <MaterialCommunityIcons name="close" size={24} color={Palette.white} />
+              </Pressable>
+            </View>
+            <Image
+              source={{ uri: attachedImageUri }}
+              style={styles.modalImage}
+              contentFit="contain"
+            />
+          </View>
+        </Modal>
+      ) : null}
     </KeyboardAvoidingView>
   );
 }
 
 export default function ReviewBillScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ id?: string; mode?: string }>();
-  const recordId = typeof params.id === 'string' ? params.id : undefined;
-  const isNewMode = params.mode === 'new' || !recordId;
+  const params = useLocalSearchParams<{
+    id?: string;
+    mode?: string;
+    draftId?: string;
+  }>();
 
-  const { profile, saveRecord, removeRecord } = useDairy();
+  const recordId = typeof params.id === 'string' ? params.id : undefined;
+  const draftId = typeof params.draftId === 'string' ? params.draftId : undefined;
+  const scanDraft = draftId ? getPendingScanDraft(draftId) : null;
+  const isNewMode = params.mode === 'new' || Boolean(draftId) || !recordId;
+
+  const {
+    profile,
+    activeUserId,
+    saveRecord,
+    checkDuplicateRecord,
+    removeRecord,
+  } = useDairy();
 
   const [loadingRecord, setLoadingRecord] = useState<boolean>(!isNewMode);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -530,10 +886,10 @@ export default function ReviewBillScreen() {
     let cancelled = false;
     async function fetchRecord(id: string) {
       try {
-        const found = await getMilkRecordById(id);
+        const found = await getMilkRecordById(id, activeUserId);
         if (cancelled) return;
         if (!found) {
-          setLoadError('This milk bill record could not be found in local storage.');
+          setLoadError('This milk bill record could not be found for your account.');
         } else {
           setExistingRecord(found);
           setLoadError(null);
@@ -555,7 +911,7 @@ export default function ReviewBillScreen() {
     return () => {
       cancelled = true;
     };
-  }, [isNewMode, recordId]);
+  }, [isNewMode, recordId, activeUserId]);
 
   const activeRecord = isNewMode ? null : existingRecord;
 
@@ -564,11 +920,19 @@ export default function ReviewBillScreen() {
       edges={['top', 'bottom']}
       header={
         <AppHeader
-          title={activeRecord ? 'Review Bill Details' : 'New Milk Bill'}
+          title={
+            activeRecord
+              ? 'Review Bill Details'
+              : scanDraft
+                ? 'Verify Scanned Bill'
+                : 'New Milk Bill'
+          }
           subtitle={
             activeRecord?.isDemo
               ? 'Demo Sample Record'
-              : 'Manual Local Entry (SQLite)'
+              : scanDraft
+                ? 'Check OCR values before saving'
+                : 'Manual Local Entry (SQLite)'
           }
           showBack
         />
@@ -584,10 +948,18 @@ export default function ReviewBillScreen() {
         </View>
       ) : (
         <ReviewBillForm
-          key={isNewMode ? 'new-bill' : (activeRecord?.updatedAt ?? recordId)}
+          key={
+            scanDraft
+              ? scanDraft.id
+              : isNewMode
+                ? 'new-bill'
+                : (activeRecord?.updatedAt ?? recordId)
+          }
           existingRecord={activeRecord}
+          scanDraft={scanDraft}
           profile={profile}
           onSaveRecord={saveRecord}
+          onCheckDuplicate={checkDuplicateRecord}
           onRemoveRecord={removeRecord}
         />
       )}
@@ -609,6 +981,67 @@ const styles = StyleSheet.create({
     gap: Spacing.lg,
     paddingBottom: Spacing.xxxl,
   },
+  imageHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  zoomBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: Palette.primaryTint,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 6,
+    borderRadius: Radii.pill,
+  },
+  zoomBtnText: {
+    ...Typography.caption,
+    color: Palette.primary,
+    fontWeight: '700',
+  },
+  receiptPreview: {
+    width: '100%',
+    height: 220,
+    borderRadius: Radii.md,
+    backgroundColor: '#0F172A',
+  },
+  missingImageBox: {
+    padding: Spacing.lg,
+    borderRadius: Radii.md,
+    backgroundColor: Palette.warningTint,
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  missingImageText: {
+    ...Typography.caption,
+    color: Palette.warning,
+    textAlign: 'center',
+  },
+  rawTextBlock: {
+    borderTopWidth: 1,
+    borderTopColor: Palette.border,
+    paddingTop: Spacing.sm,
+    gap: Spacing.sm,
+  },
+  rawTextToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 4,
+  },
+  rawTextToggleLabel: {
+    ...Typography.label,
+    color: Palette.primary,
+  },
+  rawTextContent: {
+    ...Typography.caption,
+    color: Palette.textSecondary,
+    backgroundColor: Palette.surfaceMuted,
+    padding: Spacing.md,
+    borderRadius: Radii.sm,
+    lineHeight: 18,
+  },
   totalBanner: {
     backgroundColor: Palette.successTint,
     borderWidth: 1,
@@ -619,6 +1052,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: Spacing.md,
+    flexWrap: 'wrap',
   },
   totalLabel: {
     ...Typography.caption,
@@ -627,25 +1061,25 @@ const styles = StyleSheet.create({
   },
   totalValue: {
     ...Typography.heroNumber,
-    fontSize: 28,
+    fontSize: 26,
     color: Palette.success,
     marginTop: 2,
   },
-  calcPill: {
+  societyBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
     backgroundColor: Palette.white,
     borderWidth: 1,
-    borderColor: Palette.primaryTintBorder,
+    borderColor: Palette.successBorder,
     paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
+    paddingVertical: 6,
     borderRadius: Radii.pill,
-    minHeight: 40,
   },
-  calcPillText: {
-    ...Typography.label,
-    color: Palette.primary,
+  societyBadgeText: {
+    ...Typography.caption,
+    color: Palette.success,
+    fontWeight: '700',
   },
   sectionCard: {
     backgroundColor: Palette.surface,
@@ -666,10 +1100,21 @@ const styles = StyleSheet.create({
   halfField: {
     flex: 1,
   },
+  selectorHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 2,
+  },
   selectorLabel: {
     ...Typography.label,
     color: Palette.textPrimary,
-    marginTop: 2,
+  },
+  selectorHint: {
+    ...Typography.caption,
+    fontSize: 11,
+    color: Palette.warning,
+    fontWeight: '700',
   },
   chipRow: {
     flexDirection: 'row',
@@ -718,6 +1163,35 @@ const styles = StyleSheet.create({
   },
   actionsWrap: {
     gap: Spacing.sm,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.96)',
+    padding: Spacing.lg,
+    justifyContent: 'center',
+    gap: Spacing.md,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingTop: Spacing.lg,
+  },
+  modalTitle: {
+    ...Typography.sectionTitle,
+    color: Palette.white,
+  },
+  modalCloseBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: Radii.pill,
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalImage: {
+    flex: 1,
+    width: '100%',
   },
   pressed: {
     opacity: 0.75,

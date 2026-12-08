@@ -54,6 +54,16 @@ export function MilkRecordCard({
         </View>
 
         <View style={styles.badgesRow}>
+          {record.entrySource === 'ocr_scan' || Boolean(record.localImageUri) ? (
+            <View style={styles.scannedBadge}>
+              <MaterialCommunityIcons
+                name="camera-document"
+                size={12}
+                color={Palette.primary}
+              />
+              <Text style={styles.scannedBadgeText}>Scanned</Text>
+            </View>
+          ) : null}
           {record.isDemo ? (
             <View style={styles.demoBadge}>
               <Text style={styles.demoBadgeText}>DEMO</Text>
@@ -82,7 +92,9 @@ export function MilkRecordCard({
             {formatCurrency(record.totalAmount, currencySymbol)}
           </Text>
           <Text style={styles.rateText}>
-            {formatCurrency(record.ratePerLiter, currencySymbol)}/L
+            {record.ratePerLiter !== null
+              ? `${formatCurrency(record.ratePerLiter, currencySymbol)}/L`
+              : 'Rate not printed'}
           </Text>
         </View>
       </View>
@@ -164,6 +176,23 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.xs,
+  },
+  scannedBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: Palette.primaryTint,
+    borderWidth: 1,
+    borderColor: Palette.primaryTintBorder,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 3,
+    borderRadius: Radii.pill,
+  },
+  scannedBadgeText: {
+    ...Typography.caption,
+    fontSize: 11,
+    fontWeight: '700',
+    color: Palette.primary,
   },
   demoBadge: {
     backgroundColor: Palette.primaryTint,

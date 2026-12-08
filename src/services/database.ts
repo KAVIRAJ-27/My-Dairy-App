@@ -2,6 +2,7 @@ import * as SQLite from 'expo-sqlite';
 import { Platform } from 'react-native';
 
 import { DEMO_MILK_RECORDS, DEMO_PROFILE } from '@/constants/demoData';
+import { deleteLocalBillImage } from '@/services/imageStorage';
 import type {
   BillSyncStatus,
   EntrySource,
@@ -16,18 +17,23 @@ const DB_NAME = 'my_dairy.db';
 
 interface MilkRecordRow {
   id: string;
+  user_id?: string | null;
   bill_number: string;
   collection_date: string;
   shift: string;
   milk_type: string;
   society_name: string;
+  farmer_name?: string;
   farmer_code: string;
   quantity_liters: number;
   fat_percent: number;
   snf_percent: number;
   protein_percent: number | null;
-  rate_per_liter: number;
+  rate_per_liter: number | null;
   total_amount: number;
+  local_image_uri?: string | null;
+  receipt_image_path?: string | null;
+  ocr_raw_text?: string | null;
   sync_status: string;
   entry_source: string;
   is_demo: number;
@@ -67,9 +73,16 @@ let webRecordsMemory: MilkBillRecord[] = [...DEMO_MILK_RECORDS];
 let webProfileMemory: FarmerProfile = { ...DEMO_PROFILE };
 let webInitialized = false;
 
+function mapEntrySource(raw: string): EntrySource {
+  if (raw === 'ocr_scan') return 'ocr_scan';
+  if (raw === 'manual_draft') return 'manual_draft';
+  return 'demo';
+}
+
 function mapRowToRecord(row: MilkRecordRow): MilkBillRecord {
   return {
     id: row.id,
+    userId: row.user_id ?? null,
     billNumber: row.bill_number,
     collectionDate: row.collection_date,
     shift: (row.shift === 'Evening' ? 'Evening' : 'Morning') as MilkShift,
@@ -77,19 +90,21 @@ function mapRowToRecord(row: MilkRecordRow): MilkBillRecord {
       ? row.milk_type
       : 'Buffalo') as MilkType,
     societyName: row.society_name,
+    farmerName: row.farmer_name ?? '',
     farmerCode: row.farmer_code,
     quantityLiters: row.quantity_liters,
     fatPercent: row.fat_percent,
     snfPercent: row.snf_percent,
     proteinPercent: row.protein_percent,
-    ratePerLiter: row.rate_per_liter,
+    ratePerLiter: row.rate_per_liter ?? null,
     totalAmount: row.total_amount,
+    localImageUri: row.local_image_uri ?? null,
+    receiptImagePath: row.receipt_image_path ?? null,
+    ocrRawText: row.ocr_raw_text ?? null,
     syncStatus: (row.sync_status === 'local_only'
       ? 'local_only'
       : 'demo_sample') as BillSyncStatus,
-    entrySource: (row.entry_source === 'manual_draft'
-      ? 'manual_draft'
-      : 'demo') as EntrySource,
+    entrySource: mapEntrySource(row.entry_source),
     isDemo: row.is_demo === 1,
     notes: row.notes,
     createdAt: row.created_at,
@@ -116,6 +131,16 @@ function mapRowToProfile(row: FarmerProfileRow): FarmerProfile {
   };
 }
 
+function isRecordVisibleToFarmer(
+  record: MilkBillRecord,
+  activeUserId: string | null
+): boolean {
+  if (record.userId === null) {
+    return true;
+  }
+  return activeUserId !== null && record.userId === activeUserId;
+}
+
 async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
   if (!dbPromise) {
     dbPromise = SQLite.openDatabaseAsync(DB_NAME);
@@ -129,17 +154,20 @@ async function insertRecordSql(
 ): Promise<void> {
   await db.runAsync(
     `INSERT OR REPLACE INTO milk_records (
-      id, bill_number, collection_date, shift, milk_type, society_name,
-      farmer_code, quantity_liters, fat_percent, snf_percent, protein_percent,
-      rate_per_liter, total_amount, sync_status, entry_source, is_demo,
+      id, user_id, bill_number, collection_date, shift, milk_type, society_name,
+      farmer_name, farmer_code, quantity_liters, fat_percent, snf_percent,
+      protein_percent, rate_per_liter, total_amount, local_image_uri,
+      receipt_image_path, ocr_raw_text, sync_status, entry_source, is_demo,
       notes, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     record.id,
+    record.userId,
     record.billNumber,
     record.collectionDate,
     record.shift,
     record.milkType,
     record.societyName,
+    record.farmerName,
     record.farmerCode,
     record.quantityLiters,
     record.fatPercent,
@@ -147,6 +175,9 @@ async function insertRecordSql(
     record.proteinPercent,
     record.ratePerLiter,
     record.totalAmount,
+    record.localImageUri,
+    record.receiptImagePath,
+    record.ocrRawText,
     record.syncStatus,
     record.entrySource,
     record.isDemo ? 1 : 0,
@@ -156,17 +187,40 @@ async function insertRecordSql(
   );
 }
 
-async function ensureSupabaseColumnsOnProfile(db: SQLite.SQLiteDatabase): Promise<void> {
-  const columns = await db.getAllAsync<TableColumnInfo>(
+async function ensureSchemaMigrations(db: SQLite.SQLiteDatabase): Promise<void> {
+  const profileCols = await db.getAllAsync<TableColumnInfo>(
     'PRAGMA table_info(farmer_profile)'
   );
-  const existingNames = new Set(columns.map((c) => c.name));
+  const profileNames = new Set(profileCols.map((c) => c.name));
 
-  if (!existingNames.has('supabase_user_id')) {
+  if (!profileNames.has('supabase_user_id')) {
     await db.execAsync('ALTER TABLE farmer_profile ADD COLUMN supabase_user_id TEXT;');
   }
-  if (!existingNames.has('supabase_email')) {
+  if (!profileNames.has('supabase_email')) {
     await db.execAsync('ALTER TABLE farmer_profile ADD COLUMN supabase_email TEXT;');
+  }
+
+  const recordCols = await db.getAllAsync<TableColumnInfo>(
+    'PRAGMA table_info(milk_records)'
+  );
+  const recordNames = new Set(recordCols.map((c) => c.name));
+
+  if (!recordNames.has('user_id')) {
+    await db.execAsync('ALTER TABLE milk_records ADD COLUMN user_id TEXT;');
+  }
+  if (!recordNames.has('farmer_name')) {
+    await db.execAsync(
+      "ALTER TABLE milk_records ADD COLUMN farmer_name TEXT NOT NULL DEFAULT '';"
+    );
+  }
+  if (!recordNames.has('local_image_uri')) {
+    await db.execAsync('ALTER TABLE milk_records ADD COLUMN local_image_uri TEXT;');
+  }
+  if (!recordNames.has('receipt_image_path')) {
+    await db.execAsync('ALTER TABLE milk_records ADD COLUMN receipt_image_path TEXT;');
+  }
+  if (!recordNames.has('ocr_raw_text')) {
+    await db.execAsync('ALTER TABLE milk_records ADD COLUMN ocr_raw_text TEXT;');
   }
 }
 
@@ -207,18 +261,23 @@ export async function initializeDatabase(): Promise<void> {
 
     CREATE TABLE IF NOT EXISTS milk_records (
       id TEXT PRIMARY KEY NOT NULL,
+      user_id TEXT,
       bill_number TEXT NOT NULL,
       collection_date TEXT NOT NULL,
       shift TEXT NOT NULL,
       milk_type TEXT NOT NULL,
       society_name TEXT NOT NULL,
+      farmer_name TEXT NOT NULL DEFAULT '',
       farmer_code TEXT NOT NULL,
       quantity_liters REAL NOT NULL,
       fat_percent REAL NOT NULL,
       snf_percent REAL NOT NULL,
       protein_percent REAL,
-      rate_per_liter REAL NOT NULL,
+      rate_per_liter REAL,
       total_amount REAL NOT NULL,
+      local_image_uri TEXT,
+      receipt_image_path TEXT,
+      ocr_raw_text TEXT,
       sync_status TEXT NOT NULL,
       entry_source TEXT NOT NULL,
       is_demo INTEGER NOT NULL DEFAULT 0,
@@ -228,7 +287,7 @@ export async function initializeDatabase(): Promise<void> {
     );
   `);
 
-  await ensureSupabaseColumnsOnProfile(db);
+  await ensureSchemaMigrations(db);
 
   const seededMeta = await db.getFirstAsync<MetaRow>(
     'SELECT value FROM app_meta WHERE key = ?',
@@ -270,26 +329,45 @@ export async function initializeDatabase(): Promise<void> {
   }
 }
 
-export async function getAllMilkRecords(): Promise<MilkBillRecord[]> {
+export async function getAllMilkRecords(
+  activeUserId: string | null = null
+): Promise<MilkBillRecord[]> {
   if (Platform.OS === 'web') {
-    return [...webRecordsMemory].sort((a, b) => {
-      const dateCmp = b.collectionDate.localeCompare(a.collectionDate);
-      if (dateCmp !== 0) return dateCmp;
-      return b.createdAt.localeCompare(a.createdAt);
-    });
+    return webRecordsMemory
+      .filter((item) => isRecordVisibleToFarmer(item, activeUserId))
+      .sort((a, b) => {
+        const dateCmp = b.collectionDate.localeCompare(a.collectionDate);
+        if (dateCmp !== 0) return dateCmp;
+        return b.createdAt.localeCompare(a.createdAt);
+      });
   }
 
   const db = await getDatabase();
-  const rows = await db.getAllAsync<MilkRecordRow>(
-    `SELECT * FROM milk_records
-     ORDER BY collection_date DESC, created_at DESC`
-  );
+  const rows = activeUserId
+    ? await db.getAllAsync<MilkRecordRow>(
+        `SELECT * FROM milk_records
+         WHERE user_id IS NULL OR user_id = ?
+         ORDER BY collection_date DESC, created_at DESC`,
+        activeUserId
+      )
+    : await db.getAllAsync<MilkRecordRow>(
+        `SELECT * FROM milk_records
+         WHERE user_id IS NULL
+         ORDER BY collection_date DESC, created_at DESC`
+      );
   return rows.map(mapRowToRecord);
 }
 
-export async function getMilkRecordById(id: string): Promise<MilkBillRecord | null> {
+export async function getMilkRecordById(
+  id: string,
+  activeUserId: string | null = null
+): Promise<MilkBillRecord | null> {
   if (Platform.OS === 'web') {
-    return webRecordsMemory.find((item) => item.id === id) ?? null;
+    const found = webRecordsMemory.find((item) => item.id === id) ?? null;
+    if (!found || !isRecordVisibleToFarmer(found, activeUserId)) {
+      return null;
+    }
+    return found;
   }
 
   const db = await getDatabase();
@@ -297,29 +375,74 @@ export async function getMilkRecordById(id: string): Promise<MilkBillRecord | nu
     'SELECT * FROM milk_records WHERE id = ?',
     id
   );
-  return row ? mapRowToRecord(row) : null;
+  if (!row) {
+    return null;
+  }
+  const mapped = mapRowToRecord(row);
+  if (!isRecordVisibleToFarmer(mapped, activeUserId)) {
+    return null;
+  }
+  return mapped;
 }
 
-export async function saveMilkRecord(input: MilkBillInput): Promise<MilkBillRecord> {
+export async function findDuplicateMilkRecord(params: {
+  billNumber: string;
+  collectionDate: string;
+  shift: MilkShift;
+  totalAmount: number;
+  excludeId?: string;
+  activeUserId?: string | null;
+}): Promise<MilkBillRecord | null> {
+  const normalizedBill = params.billNumber.trim().toLowerCase();
+  const all = await getAllMilkRecords(params.activeUserId ?? null);
+
+  return (
+    all.find((item) => {
+      if (params.excludeId && item.id === params.excludeId) {
+        return false;
+      }
+      const sameBillNo =
+        normalizedBill.length >= 3 &&
+        item.billNumber.trim().toLowerCase() === normalizedBill &&
+        item.collectionDate === params.collectionDate;
+      const sameSlotAmount =
+        item.collectionDate === params.collectionDate &&
+        item.shift === params.shift &&
+        Math.abs(item.totalAmount - params.totalAmount) < 0.01;
+      return sameBillNo || sameSlotAmount;
+    }) ?? null
+  );
+}
+
+export async function saveMilkRecord(
+  input: MilkBillInput,
+  activeUserId: string | null = null
+): Promise<MilkBillRecord> {
   const now = new Date().toISOString();
   const id = input.id ?? `bill-${Date.now()}`;
   const isDemo = input.isDemo ?? false;
 
   const record: MilkBillRecord = {
     id,
+    userId: input.userId !== undefined ? input.userId : activeUserId,
     billNumber: input.billNumber.trim(),
     collectionDate: input.collectionDate.trim(),
     shift: input.shift,
     milkType: input.milkType,
     societyName: input.societyName.trim(),
+    farmerName: (input.farmerName ?? '').trim(),
     farmerCode: input.farmerCode.trim(),
     quantityLiters: Number(input.quantityLiters.toFixed(2)),
     fatPercent: Number(input.fatPercent.toFixed(2)),
     snfPercent: Number(input.snfPercent.toFixed(2)),
     proteinPercent:
       input.proteinPercent !== null ? Number(input.proteinPercent.toFixed(2)) : null,
-    ratePerLiter: Number(input.ratePerLiter.toFixed(2)),
+    ratePerLiter:
+      input.ratePerLiter !== null ? Number(input.ratePerLiter.toFixed(2)) : null,
     totalAmount: Number(input.totalAmount.toFixed(2)),
+    localImageUri: input.localImageUri ?? null,
+    receiptImagePath: input.receiptImagePath ?? null,
+    ocrRawText: input.ocrRawText ?? null,
     syncStatus: input.syncStatus ?? (isDemo ? 'demo_sample' : 'local_only'),
     entrySource: input.entrySource ?? (isDemo ? 'demo' : 'manual_draft'),
     isDemo,
@@ -340,7 +463,7 @@ export async function saveMilkRecord(input: MilkBillInput): Promise<MilkBillReco
   }
 
   const db = await getDatabase();
-  const existing = await getMilkRecordById(id);
+  const existing = await getMilkRecordById(id, activeUserId);
   if (existing) {
     record.createdAt = existing.createdAt;
   }
@@ -348,7 +471,15 @@ export async function saveMilkRecord(input: MilkBillInput): Promise<MilkBillReco
   return record;
 }
 
-export async function deleteMilkRecord(id: string): Promise<void> {
+export async function deleteMilkRecord(
+  id: string,
+  activeUserId: string | null = null
+): Promise<void> {
+  const existing = await getMilkRecordById(id, activeUserId);
+  if (!existing) {
+    return;
+  }
+
   if (Platform.OS === 'web') {
     webRecordsMemory = webRecordsMemory.filter((item) => item.id !== id);
     return;
@@ -356,21 +487,48 @@ export async function deleteMilkRecord(id: string): Promise<void> {
 
   const db = await getDatabase();
   await db.runAsync('DELETE FROM milk_records WHERE id = ?', id);
+  if (existing.localImageUri) {
+    await deleteLocalBillImage(existing.localImageUri);
+  }
 }
 
-export async function clearAllMilkRecords(): Promise<void> {
+export async function clearAllMilkRecords(
+  activeUserId: string | null = null
+): Promise<void> {
+  const visible = await getAllMilkRecords(activeUserId);
+
   if (Platform.OS === 'web') {
-    webRecordsMemory = [];
+    webRecordsMemory = webRecordsMemory.filter(
+      (item) => !isRecordVisibleToFarmer(item, activeUserId)
+    );
     return;
   }
 
   const db = await getDatabase();
-  await db.runAsync('DELETE FROM milk_records');
+  if (activeUserId) {
+    await db.runAsync(
+      'DELETE FROM milk_records WHERE user_id IS NULL OR user_id = ?',
+      activeUserId
+    );
+  } else {
+    await db.runAsync('DELETE FROM milk_records WHERE user_id IS NULL');
+  }
+
+  for (const item of visible) {
+    if (item.localImageUri) {
+      await deleteLocalBillImage(item.localImageUri);
+    }
+  }
 }
 
 export async function restoreDemoMilkRecords(): Promise<void> {
   if (Platform.OS === 'web') {
-    webRecordsMemory = [...DEMO_MILK_RECORDS];
+    const existingIds = new Set(webRecordsMemory.map((r) => r.id));
+    for (const sample of DEMO_MILK_RECORDS) {
+      if (!existingIds.has(sample.id)) {
+        webRecordsMemory.push(sample);
+      }
+    }
     return;
   }
 

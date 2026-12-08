@@ -109,7 +109,7 @@ export default function HomeScreen() {
               <View style={styles.scanTextWrap}>
                 <Text style={styles.scanTitle}>Add a Milk Society Bill</Text>
                 <Text style={styles.scanSubtitle}>
-                  Preview the bill scanner flow or enter bill details manually to save in SQLite.
+                  Scan a milk society bill using your camera or enter details manually to save in SQLite.
                 </Text>
               </View>
             </View>

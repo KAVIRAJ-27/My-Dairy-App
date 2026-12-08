@@ -4,6 +4,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 
@@ -12,6 +13,7 @@ import { computeAnalyticsSummary, computeDashboardSummary } from '@/services/ana
 import {
   clearAllMilkRecords,
   deleteMilkRecord,
+  findDuplicateMilkRecord,
   getAllMilkRecords,
   getFarmerProfile,
   initializeDatabase,
@@ -26,17 +28,26 @@ import type {
   FarmerProfile,
   MilkBillInput,
   MilkBillRecord,
+  MilkShift,
 } from '@/types/dairy';
 
 interface DairyContextValue {
   records: MilkBillRecord[];
   profile: FarmerProfile;
+  activeUserId: string | null;
   dashboard: DashboardSummary;
   analytics: AnalyticsSummary;
   isLoading: boolean;
   error: string | null;
   refreshData: () => Promise<void>;
   saveRecord: (input: MilkBillInput) => Promise<MilkBillRecord>;
+  checkDuplicateRecord: (params: {
+    billNumber: string;
+    collectionDate: string;
+    shift: MilkShift;
+    totalAmount: number;
+    excludeId?: string;
+  }) => Promise<MilkBillRecord | null>;
   removeRecord: (id: string) => Promise<void>;
   clearRecords: () => Promise<void>;
   restoreDemoData: () => Promise<void>;
@@ -57,6 +68,8 @@ const DairyContext = createContext<DairyContextValue | null>(null);
 export function DairyProvider({ children }: { children: React.ReactNode }) {
   const [records, setRecords] = useState<MilkBillRecord[]>([]);
   const [profile, setProfile] = useState<FarmerProfile>(DEMO_PROFILE);
+  const [activeUserId, setActiveUserId] = useState<string | null>(null);
+  const activeUserIdRef = useRef<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -67,10 +80,11 @@ export function DairyProvider({ children }: { children: React.ReactNode }) {
     setError(null);
     try {
       await initializeDatabase();
-      const [loadedRecords, loadedProfile] = await Promise.all([
-        getAllMilkRecords(),
-        getFarmerProfile(),
-      ]);
+      const loadedProfile = await getFarmerProfile();
+      const userId = activeUserIdRef.current ?? loadedProfile.supabaseUserId ?? null;
+      activeUserIdRef.current = userId;
+      setActiveUserId(userId);
+      const loadedRecords = await getAllMilkRecords(userId);
       setRecords(loadedRecords);
       setProfile(loadedProfile);
     } catch (err) {
@@ -87,11 +101,12 @@ export function DairyProvider({ children }: { children: React.ReactNode }) {
     async function bootstrap() {
       try {
         await initializeDatabase();
-        const [loadedRecords, loadedProfile] = await Promise.all([
-          getAllMilkRecords(),
-          getFarmerProfile(),
-        ]);
+        const loadedProfile = await getFarmerProfile();
+        const userId = loadedProfile.supabaseUserId ?? null;
+        const loadedRecords = await getAllMilkRecords(userId);
         if (!cancelled) {
+          activeUserIdRef.current = userId;
+          setActiveUserId(userId);
           setRecords(loadedRecords);
           setProfile(loadedProfile);
           setError(null);
@@ -115,26 +130,45 @@ export function DairyProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const saveRecord = useCallback(async (input: MilkBillInput) => {
-    const saved = await saveMilkRecord(input);
-    const updated = await getAllMilkRecords();
+    const userId = activeUserIdRef.current;
+    const saved = await saveMilkRecord(input, userId);
+    const updated = await getAllMilkRecords(userId);
     setRecords(updated);
     return saved;
   }, []);
 
+  const checkDuplicateRecord = useCallback(
+    async (params: {
+      billNumber: string;
+      collectionDate: string;
+      shift: MilkShift;
+      totalAmount: number;
+      excludeId?: string;
+    }) => {
+      return findDuplicateMilkRecord({
+        ...params,
+        activeUserId: activeUserIdRef.current,
+      });
+    },
+    []
+  );
+
   const removeRecord = useCallback(async (id: string) => {
-    await deleteMilkRecord(id);
-    const updated = await getAllMilkRecords();
+    const userId = activeUserIdRef.current;
+    await deleteMilkRecord(id, userId);
+    const updated = await getAllMilkRecords(userId);
     setRecords(updated);
   }, []);
 
   const clearRecords = useCallback(async () => {
-    await clearAllMilkRecords();
+    const userId = activeUserIdRef.current;
+    await clearAllMilkRecords(userId);
     setRecords([]);
   }, []);
 
   const restoreDemoData = useCallback(async () => {
     await restoreDemoMilkRecords();
-    const updated = await getAllMilkRecords();
+    const updated = await getAllMilkRecords(activeUserIdRef.current);
     setRecords(updated);
   }, []);
 
@@ -155,8 +189,12 @@ export function DairyProvider({ children }: { children: React.ReactNode }) {
   const syncSupabaseAccountMetadata = useCallback(
     async (userId: string | null, email: string | null) => {
       try {
+        activeUserIdRef.current = userId;
+        setActiveUserId(userId);
         const updated = await updateSupabaseAccountMetadata(userId, email);
         setProfile(updated);
+        const scopedRecords = await getAllMilkRecords(userId);
+        setRecords(scopedRecords);
       } catch {
         // Non-fatal if local DB has not finished bootstrapping yet.
       }
@@ -171,12 +209,14 @@ export function DairyProvider({ children }: { children: React.ReactNode }) {
     () => ({
       records,
       profile,
+      activeUserId,
       dashboard,
       analytics,
       isLoading,
       error,
       refreshData: loadAll,
       saveRecord,
+      checkDuplicateRecord,
       removeRecord,
       clearRecords,
       restoreDemoData,
@@ -186,12 +226,14 @@ export function DairyProvider({ children }: { children: React.ReactNode }) {
     [
       records,
       profile,
+      activeUserId,
       dashboard,
       analytics,
       isLoading,
       error,
       loadAll,
       saveRecord,
+      checkDuplicateRecord,
       removeRecord,
       clearRecords,
       restoreDemoData,

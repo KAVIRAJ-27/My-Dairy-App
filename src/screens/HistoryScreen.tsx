@@ -20,7 +20,7 @@ import { Palette, Radii, Spacing, TouchTargets, Typography } from '@/constants/t
 import { useDairy } from '@/context/DairyContext';
 import type { HistoryFilter, MilkBillRecord } from '@/types/dairy';
 
-const FILTERS: HistoryFilter[] = ['All', 'Morning', 'Evening', 'Local'];
+const FILTERS: HistoryFilter[] = ['All', 'Scanned', 'Morning', 'Evening', 'Local'];
 
 export default function HistoryScreen() {
   const router = useRouter();
@@ -42,6 +42,13 @@ export default function HistoryScreen() {
     return records.filter((record) => {
       if (activeFilter === 'Morning' && record.shift !== 'Morning') return false;
       if (activeFilter === 'Evening' && record.shift !== 'Evening') return false;
+      if (
+        activeFilter === 'Scanned' &&
+        record.entrySource !== 'ocr_scan' &&
+        !record.localImageUri
+      ) {
+        return false;
+      }
       if (activeFilter === 'Local' && record.isDemo) return false;
 
       if (!q) return true;
@@ -76,16 +83,26 @@ export default function HistoryScreen() {
           title="Milk History"
           subtitle={`${records.length} bill record(s) on phone`}
           rightElement={
-            <Pressable
-              onPress={() =>
-                router.push({ pathname: '/review-bill', params: { mode: 'new' } })
-              }
-              accessibilityRole="button"
-              accessibilityLabel="Add new milk bill"
-              style={({ pressed }) => [styles.addButton, pressed && styles.pressed]}>
-              <MaterialCommunityIcons name="plus" size={20} color={Palette.white} />
-              <Text style={styles.addButtonText}>Add</Text>
-            </Pressable>
+            <View style={styles.headerActions}>
+              <Pressable
+                onPress={() => router.push('/scan-bill')}
+                accessibilityRole="button"
+                accessibilityLabel="Scan new milk bill"
+                style={({ pressed }) => [styles.addButton, pressed && styles.pressed]}>
+                <MaterialCommunityIcons name="camera-outline" size={18} color={Palette.white} />
+                <Text style={styles.addButtonText}>Scan</Text>
+              </Pressable>
+              <Pressable
+                onPress={() =>
+                  router.push({ pathname: '/review-bill', params: { mode: 'new' } })
+                }
+                accessibilityRole="button"
+                accessibilityLabel="Add new milk bill manually"
+                style={({ pressed }) => [styles.addButton, pressed && styles.pressed]}>
+                <MaterialCommunityIcons name="plus" size={18} color={Palette.white} />
+                <Text style={styles.addButtonText}>Add</Text>
+              </Pressable>
+            </View>
           }
         />
       }>
@@ -226,6 +243,11 @@ const styles = StyleSheet.create({
     flex: 1,
     padding: Spacing.lg,
     justifyContent: 'center',
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
   },
   addButton: {
     flexDirection: 'row',

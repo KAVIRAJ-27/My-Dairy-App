@@ -4,26 +4,31 @@ export type MilkType = 'Cow' | 'Buffalo' | 'Mixed';
 
 /**
  * Local persistence and cloud sync readiness state for a milk bill record.
- * Note: Cloud sync to Supabase is scheduled for Phase 3.
+ * Note: Cloud sync to Supabase is scheduled for Phase 4.
  */
 export type BillSyncStatus = 'local_only' | 'demo_sample';
 
-export type EntrySource = 'demo' | 'manual_draft';
+export type EntrySource = 'demo' | 'manual_draft' | 'ocr_scan';
 
 export interface MilkBillRecord {
   id: string;
+  userId: string | null;
   billNumber: string;
   collectionDate: string; // YYYY-MM-DD
   shift: MilkShift;
   milkType: MilkType;
   societyName: string;
+  farmerName: string;
   farmerCode: string;
   quantityLiters: number;
   fatPercent: number;
   snfPercent: number;
   proteinPercent: number | null;
-  ratePerLiter: number;
+  ratePerLiter: number | null;
   totalAmount: number;
+  localImageUri: string | null;
+  receiptImagePath: string | null;
+  ocrRawText: string | null;
   syncStatus: BillSyncStatus;
   entrySource: EntrySource;
   isDemo: boolean;
@@ -34,18 +39,23 @@ export interface MilkBillRecord {
 
 export interface MilkBillInput {
   id?: string;
+  userId?: string | null;
   billNumber: string;
   collectionDate: string;
   shift: MilkShift;
   milkType: MilkType;
   societyName: string;
+  farmerName?: string;
   farmerCode: string;
   quantityLiters: number;
   fatPercent: number;
   snfPercent: number;
   proteinPercent: number | null;
-  ratePerLiter: number;
+  ratePerLiter: number | null;
   totalAmount: number;
+  localImageUri?: string | null;
+  receiptImagePath?: string | null;
+  ocrRawText?: string | null;
   syncStatus?: BillSyncStatus;
   entrySource?: EntrySource;
   isDemo?: boolean;
@@ -115,4 +125,4 @@ export interface AnalyticsSummary {
   dailySeries: DailyMetricPoint[];
 }
 
-export type HistoryFilter = 'All' | 'Morning' | 'Evening' | 'Local';
+export type HistoryFilter = 'All' | 'Morning' | 'Evening' | 'Scanned' | 'Local';

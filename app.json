@@ -39,7 +39,30 @@
         }
       ],
       "expo-sqlite",
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow My Dairy to use your camera to scan milk society bills.",
+          "recordAudioAndroid": false,
+          "barcodeScannerEnabled": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow My Dairy to select milk society bill photos from your gallery.",
+          "cameraPermission": "Allow My Dairy to take photos of milk society bills.",
+          "microphonePermission": false,
+          "colors": {
+            "cropToolbarColor": "#1565C0",
+            "cropToolbarIconColor": "#FFFFFF",
+            "cropToolbarActionTextColor": "#FFFFFF",
+            "cropBackButtonIconColor": "#FFFFFF",
+            "cropBackgroundColor": "#0F172A"
+          }
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

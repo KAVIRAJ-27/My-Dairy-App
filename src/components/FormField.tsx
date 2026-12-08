@@ -17,6 +17,7 @@ interface FormFieldProps {
   unit?: string;
   keyboardType?: KeyboardTypeOptions;
   error?: string;
+  attentionBadge?: 'missing' | 'uncertain';
   editable?: boolean;
   multiline?: boolean;
 }
@@ -29,17 +30,33 @@ export function FormField({
   unit,
   keyboardType = 'default',
   error,
+  attentionBadge,
   editable = true,
   multiline = false,
 }: FormFieldProps) {
+  const showAttention = !error && Boolean(attentionBadge);
+
   return (
     <View style={styles.wrapper}>
-      <Text style={styles.label}>{label}</Text>
+      <View style={styles.labelRow}>
+        <Text style={styles.label}>{label}</Text>
+        {attentionBadge === 'missing' ? (
+          <View style={styles.attentionPill}>
+            <Text style={styles.attentionPillText}>Enter from bill</Text>
+          </View>
+        ) : attentionBadge === 'uncertain' ? (
+          <View style={styles.attentionPill}>
+            <Text style={styles.attentionPillText}>Check OCR</Text>
+          </View>
+        ) : null}
+      </View>
+
       <View
         style={[
           styles.inputRow,
           multiline && styles.multilineRow,
           !editable && styles.readOnlyRow,
+          showAttention && styles.attentionRow,
           Boolean(error) && styles.errorRow,
         ]}>
         <TextInput
@@ -67,9 +84,30 @@ const styles = StyleSheet.create({
   wrapper: {
     gap: 6,
   },
+  labelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.xs,
+  },
   label: {
     ...Typography.label,
     color: Palette.textPrimary,
+    flexShrink: 1,
+  },
+  attentionPill: {
+    backgroundColor: Palette.warningTint,
+    borderWidth: 1,
+    borderColor: Palette.warningBorder,
+    borderRadius: Radii.pill,
+    paddingHorizontal: 7,
+    paddingVertical: 1,
+  },
+  attentionPillText: {
+    ...Typography.caption,
+    fontSize: 10,
+    fontWeight: '700',
+    color: Palette.warning,
   },
   inputRow: {
     minHeight: TouchTargets.minHeight,
@@ -89,6 +127,10 @@ const styles = StyleSheet.create({
   },
   readOnlyRow: {
     backgroundColor: Palette.surfaceMuted,
+  },
+  attentionRow: {
+    borderColor: Palette.warning,
+    backgroundColor: '#FFFDF7',
   },
   errorRow: {
     borderColor: Palette.danger,
