@@ -1,3 +1,4 @@
+import * as Network from 'expo-network';
 import React, {
   createContext,
   useCallback,
@@ -7,23 +8,37 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { AppState, Platform } from 'react-native';
 
 import { DEMO_PROFILE } from '@/constants/demoData';
 import { computeAnalyticsSummary, computeDashboardSummary } from '@/services/analytics';
 import {
+  assignUnownedOfflineRecordsToUser,
   clearAllMilkRecords,
-  deleteMilkRecord,
   findDuplicateMilkRecord,
   getAllMilkRecords,
   getFarmerProfile,
+  getLastAuthenticatedUserId,
+  getUnassignedOfflineRecordsCount,
+  getUnownedOfflineRequiresClaim,
   initializeDatabase,
   restoreDemoMilkRecords,
   saveMilkRecord,
+  setLastAuthenticatedUserId,
+  setUnownedOfflineRequiresClaim,
   updateFarmerProfile,
   updateSupabaseAccountMetadata,
 } from '@/services/database';
+import {
+  checkDeviceOnline,
+  deleteRecordWithCloudSync,
+  runFullCloudSync,
+  syncSingleRecordToSupabase,
+  type SyncRunResult,
+} from '@/services/syncService';
 import type {
   AnalyticsSummary,
+  CloudSyncSummary,
   DashboardSummary,
   FarmerProfile,
   MilkBillInput,
@@ -35,6 +50,8 @@ interface DairyContextValue {
   records: MilkBillRecord[];
   profile: FarmerProfile;
   activeUserId: string | null;
+  unassignedOfflineCount: number;
+  cloudSync: CloudSyncSummary;
   dashboard: DashboardSummary;
   analytics: AnalyticsSummary;
   isLoading: boolean;
@@ -51,6 +68,9 @@ interface DairyContextValue {
   removeRecord: (id: string) => Promise<void>;
   clearRecords: () => Promise<void>;
   restoreDemoData: () => Promise<void>;
+  syncNow: () => Promise<SyncRunResult | null>;
+  retryRecordSync: (recordId: string) => Promise<{ ok: boolean; error?: string }>;
+  claimOfflineRecordsAndSync: () => Promise<void>;
   saveProfile: (
     updates: Pick<
       FarmerProfile,
@@ -70,45 +90,105 @@ export function DairyProvider({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<FarmerProfile>(DEMO_PROFILE);
   const [activeUserId, setActiveUserId] = useState<string | null>(null);
   const activeUserIdRef = useRef<string | null>(null);
+  const [unassignedOfflineCount, setUnassignedOfflineCount] = useState<number>(0);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  const [cloudSync, setCloudSync] = useState<CloudSyncSummary>({
+    isSyncing: false,
+    isOnline: null,
+    lastRunAt: null,
+    lastMessage: null,
+    lastError: null,
+  });
 
-  const loadAll = useCallback(async (showSpinner = true) => {
-    if (showSpinner) {
-      setIsLoading(true);
-    }
-    setError(null);
-    try {
-      await initializeDatabase();
-      const loadedProfile = await getFarmerProfile();
-      const userId = activeUserIdRef.current ?? loadedProfile.supabaseUserId ?? null;
-      activeUserIdRef.current = userId;
-      setActiveUserId(userId);
-      const loadedRecords = await getAllMilkRecords(userId);
-      setRecords(loadedRecords);
-      setProfile(loadedProfile);
-    } catch (err) {
-      const message =
-        err instanceof Error ? err.message : 'Unable to load local dairy records.';
-      setError(message);
-    } finally {
-      setIsLoading(false);
-    }
+  const reloadLocalRecords = useCallback(async (userId: string | null) => {
+    const [loadedRecords, unassignedCount] = await Promise.all([
+      getAllMilkRecords(userId),
+      getUnassignedOfflineRecordsCount(),
+    ]);
+    setRecords(loadedRecords);
+    setUnassignedOfflineCount(unassignedCount);
   }, []);
 
-  useEffect(() => {
-    let cancelled = false;
-    async function bootstrap() {
+  const syncNow = useCallback(async (): Promise<SyncRunResult | null> => {
+    const userId = activeUserIdRef.current;
+    if (!userId) {
+      return null;
+    }
+
+    setCloudSync((prev) => ({
+      ...prev,
+      isSyncing: true,
+      lastError: null,
+    }));
+
+    const result = await runFullCloudSync(userId);
+    await reloadLocalRecords(userId);
+
+    setCloudSync({
+      isSyncing: false,
+      isOnline: !result.skippedOffline,
+      lastRunAt: new Date().toISOString(),
+      lastMessage: result.message,
+      lastError: result.errorMessage,
+    });
+
+    return result;
+  }, [reloadLocalRecords]);
+
+  const loadAll = useCallback(
+    async (showSpinner = true) => {
+      if (showSpinner) {
+        setIsLoading(true);
+      }
+      setError(null);
       try {
         await initializeDatabase();
         const loadedProfile = await getFarmerProfile();
+        const userId =
+          activeUserIdRef.current ?? loadedProfile.supabaseUserId ?? null;
+        activeUserIdRef.current = userId;
+        setActiveUserId(userId);
+        setProfile(loadedProfile);
+        await reloadLocalRecords(userId);
+
+        if (userId) {
+          void syncNow();
+        }
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : 'Unable to load local dairy records.';
+        setError(message);
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    [reloadLocalRecords, syncNow]
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function bootstrap() {
+      try {
+        await initializeDatabase();
+        const [loadedProfile, online] = await Promise.all([
+          getFarmerProfile(),
+          checkDeviceOnline(),
+        ]);
         const userId = loadedProfile.supabaseUserId ?? null;
-        const loadedRecords = await getAllMilkRecords(userId);
+        const [loadedRecords, unassignedCount] = await Promise.all([
+          getAllMilkRecords(userId),
+          getUnassignedOfflineRecordsCount(),
+        ]);
+
         if (!cancelled) {
           activeUserIdRef.current = userId;
           setActiveUserId(userId);
-          setRecords(loadedRecords);
           setProfile(loadedProfile);
+          setRecords(loadedRecords);
+          setUnassignedOfflineCount(unassignedCount);
+          setCloudSync((prev) => ({ ...prev, isOnline: online }));
           setError(null);
         }
       } catch (err) {
@@ -123,19 +203,122 @@ export function DairyProvider({ children }: { children: React.ReactNode }) {
         }
       }
     }
+
     void bootstrap();
+
+    // Auto-retry pending uploads whenever device regains internet connectivity.
+    const netSub = Network.addNetworkStateListener((event) => {
+      if (cancelled) return;
+      const online = Boolean(event.isConnected) && event.isInternetReachable !== false;
+      setCloudSync((prev) => ({ ...prev, isOnline: online }));
+      if (online && activeUserIdRef.current) {
+        void syncNow();
+      }
+    });
+
+    const appStateSub =
+      Platform.OS !== 'web'
+        ? AppState.addEventListener('change', (state) => {
+            if (state === 'active' && activeUserIdRef.current) {
+              void checkDeviceOnline().then((online) => {
+                if (!cancelled) {
+                  setCloudSync((prev) => ({ ...prev, isOnline: online }));
+                  if (online && activeUserIdRef.current) {
+                    void syncNow();
+                  }
+                }
+              });
+            }
+          })
+        : null;
+
     return () => {
       cancelled = true;
+      netSub.remove();
+      appStateSub?.remove();
     };
-  }, []);
+  }, [syncNow]);
 
-  const saveRecord = useCallback(async (input: MilkBillInput) => {
+  const saveRecord = useCallback(
+    async (input: MilkBillInput) => {
+      const userId = activeUserIdRef.current;
+      const isDemo = input.isDemo ?? false;
+
+      // Always persist locally first so data is never lost offline or on cloud error.
+      const saved = await saveMilkRecord(
+        {
+          ...input,
+          syncStatus: isDemo ? 'demo_sample' : 'pending',
+          syncError: null,
+        },
+        userId
+      );
+      await reloadLocalRecords(userId);
+
+      // Attempt immediate cloud sync when signed in and non-demo.
+      if (!isDemo && userId) {
+        void (async () => {
+          setCloudSync((prev) => ({ ...prev, isSyncing: true, lastError: null }));
+          const res = await syncSingleRecordToSupabase(saved.id, userId);
+          await reloadLocalRecords(userId);
+          const online = await checkDeviceOnline();
+          setCloudSync({
+            isSyncing: false,
+            isOnline: online,
+            lastRunAt: new Date().toISOString(),
+            lastMessage: res.ok
+              ? 'Bill synced to Supabase cloud.'
+              : res.error ?? 'Saved locally; sync pending.',
+            lastError: res.ok ? null : (res.error ?? null),
+          });
+        })();
+      }
+
+      return saved;
+    },
+    [reloadLocalRecords]
+  );
+
+  const retryRecordSync = useCallback(
+    async (recordId: string): Promise<{ ok: boolean; error?: string }> => {
+      const userId = activeUserIdRef.current;
+      if (!userId) {
+        return {
+          ok: false,
+          error: 'Sign in with Google first to sync records to Supabase.',
+        };
+      }
+
+      setCloudSync((prev) => ({ ...prev, isSyncing: true, lastError: null }));
+      const res = await syncSingleRecordToSupabase(recordId, userId);
+      await reloadLocalRecords(userId);
+      const online = await checkDeviceOnline();
+
+      setCloudSync({
+        isSyncing: false,
+        isOnline: online,
+        lastRunAt: new Date().toISOString(),
+        lastMessage: res.ok
+          ? 'Bill synced to Supabase cloud.'
+          : res.error ?? 'Sync failed.',
+        lastError: res.ok ? null : (res.error ?? null),
+      });
+
+      return res;
+    },
+    [reloadLocalRecords]
+  );
+
+  const claimOfflineRecordsAndSync = useCallback(async () => {
     const userId = activeUserIdRef.current;
-    const saved = await saveMilkRecord(input, userId);
-    const updated = await getAllMilkRecords(userId);
-    setRecords(updated);
-    return saved;
-  }, []);
+    if (!userId) {
+      return;
+    }
+    await assignUnownedOfflineRecordsToUser(userId);
+    await setUnownedOfflineRequiresClaim(false);
+    await reloadLocalRecords(userId);
+    await syncNow();
+  }, [reloadLocalRecords, syncNow]);
 
   const checkDuplicateRecord = useCallback(
     async (params: {
@@ -153,24 +336,25 @@ export function DairyProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
-  const removeRecord = useCallback(async (id: string) => {
-    const userId = activeUserIdRef.current;
-    await deleteMilkRecord(id, userId);
-    const updated = await getAllMilkRecords(userId);
-    setRecords(updated);
-  }, []);
+  const removeRecord = useCallback(
+    async (id: string) => {
+      const userId = activeUserIdRef.current;
+      await deleteRecordWithCloudSync(id, userId);
+      await reloadLocalRecords(userId);
+    },
+    [reloadLocalRecords]
+  );
 
   const clearRecords = useCallback(async () => {
     const userId = activeUserIdRef.current;
     await clearAllMilkRecords(userId);
-    setRecords([]);
-  }, []);
+    await reloadLocalRecords(userId);
+  }, [reloadLocalRecords]);
 
   const restoreDemoData = useCallback(async () => {
     await restoreDemoMilkRecords();
-    const updated = await getAllMilkRecords(activeUserIdRef.current);
-    setRecords(updated);
-  }, []);
+    await reloadLocalRecords(activeUserIdRef.current);
+  }, [reloadLocalRecords]);
 
   const saveProfile = useCallback(
     async (
@@ -189,17 +373,49 @@ export function DairyProvider({ children }: { children: React.ReactNode }) {
   const syncSupabaseAccountMetadata = useCallback(
     async (userId: string | null, email: string | null) => {
       try {
+        await initializeDatabase();
+        const previousUserId = activeUserIdRef.current;
         activeUserIdRef.current = userId;
         setActiveUserId(userId);
+
+        if (userId) {
+          const [lastKnownUserId, requiresExplicitClaim, unassignedCount] =
+            await Promise.all([
+              getLastAuthenticatedUserId(),
+              getUnownedOfflineRequiresClaim(),
+              getUnassignedOfflineRecordsCount(),
+            ]);
+
+          const isDifferentAccount =
+            Boolean(lastKnownUserId) && lastKnownUserId !== userId;
+
+          if (isDifferentAccount && unassignedCount > 0) {
+            await setUnownedOfflineRequiresClaim(true);
+          } else if (!requiresExplicitClaim && (!lastKnownUserId || lastKnownUserId === userId)) {
+            await assignUnownedOfflineRecordsToUser(userId);
+          }
+          await setLastAuthenticatedUserId(userId);
+        }
+
         const updated = await updateSupabaseAccountMetadata(userId, email);
         setProfile(updated);
-        const scopedRecords = await getAllMilkRecords(userId);
-        setRecords(scopedRecords);
+        await reloadLocalRecords(userId);
+
+        if (!userId) {
+          setCloudSync((prev) => ({
+            ...prev,
+            isSyncing: false,
+            lastMessage: previousUserId ? 'Signed out. Local records remain safe.' : null,
+            lastError: null,
+          }));
+        } else if (previousUserId !== userId || !isLoading) {
+          void syncNow();
+        }
       } catch {
         // Non-fatal if local DB has not finished bootstrapping yet.
       }
     },
-    []
+    [isLoading, reloadLocalRecords, syncNow]
   );
 
   const dashboard = useMemo(() => computeDashboardSummary(records), [records]);
@@ -210,6 +426,8 @@ export function DairyProvider({ children }: { children: React.ReactNode }) {
       records,
       profile,
       activeUserId,
+      unassignedOfflineCount,
+      cloudSync,
       dashboard,
       analytics,
       isLoading,
@@ -220,6 +438,9 @@ export function DairyProvider({ children }: { children: React.ReactNode }) {
       removeRecord,
       clearRecords,
       restoreDemoData,
+      syncNow,
+      retryRecordSync,
+      claimOfflineRecordsAndSync,
       saveProfile,
       syncSupabaseAccountMetadata,
     }),
@@ -227,6 +448,8 @@ export function DairyProvider({ children }: { children: React.ReactNode }) {
       records,
       profile,
       activeUserId,
+      unassignedOfflineCount,
+      cloudSync,
       dashboard,
       analytics,
       isLoading,
@@ -237,6 +460,9 @@ export function DairyProvider({ children }: { children: React.ReactNode }) {
       removeRecord,
       clearRecords,
       restoreDemoData,
+      syncNow,
+      retryRecordSync,
+      claimOfflineRecordsAndSync,
       saveProfile,
       syncSupabaseAccountMetadata,
     ]

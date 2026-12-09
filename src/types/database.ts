@@ -19,6 +19,7 @@ export interface Database {
           rate_per_litre: number | null;
           amount: number;
           society_name: string | null;
+          farmer_name?: string | null;
           farmer_code: string | null;
           receipt_image_path: string | null;
           notes: string | null;
@@ -39,6 +40,7 @@ export interface Database {
           rate_per_litre?: number | null;
           amount: number;
           society_name?: string | null;
+          farmer_name?: string | null;
           farmer_code?: string | null;
           receipt_image_path?: string | null;
           notes?: string | null;
@@ -59,6 +61,7 @@ export interface Database {
           rate_per_litre?: number | null;
           amount?: number;
           society_name?: string | null;
+          farmer_name?: string | null;
           farmer_code?: string | null;
           receipt_image_path?: string | null;
           notes?: string | null;

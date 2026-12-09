@@ -31,7 +31,7 @@ import {
   removePendingScanDraft,
   type PendingScanDraft,
 } from '@/services/scanDraftStore';
-import { buildReceiptStoragePath } from '@/services/supabase';
+import { getSignedBillImageUrl } from '@/services/syncService';
 import type {
   FarmerProfile,
   MilkBillInput,
@@ -89,6 +89,7 @@ interface ReviewBillFormProps {
   scanDraft: PendingScanDraft | null;
   profile: FarmerProfile;
   onSaveRecord: (input: MilkBillInput) => Promise<MilkBillRecord>;
+  onRetrySync: (recordId: string) => Promise<{ ok: boolean; error?: string }>;
   onCheckDuplicate: (params: {
     billNumber: string;
     collectionDate: string;
@@ -104,6 +105,7 @@ function ReviewBillForm({
   scanDraft,
   profile,
   onSaveRecord,
+  onRetrySync,
   onCheckDuplicate,
   onRemoveRecord,
 }: ReviewBillFormProps) {
@@ -211,12 +213,45 @@ function ReviewBillForm({
 
   const [errors, setErrors] = useState<FormErrors>({});
   const [saving, setSaving] = useState(false);
+  const [retryingSync, setRetryingSync] = useState(false);
   const [showRawText, setShowRawText] = useState(false);
   const [showImageModal, setShowImageModal] = useState(false);
+  const [signedCloudImageUrl, setSignedCloudImageUrl] = useState<string | null>(null);
+  const [loadingCloudImage, setLoadingCloudImage] = useState<boolean>(false);
 
   const attachedImageUri =
     scanDraft?.localImageUri ?? existingRecord?.localImageUri ?? null;
   const imageAvailableOnDisk = doesLocalBillImageExist(attachedImageUri);
+  const remoteReceiptPath = existingRecord?.receiptImagePath ?? null;
+
+  useEffect(() => {
+    if (imageAvailableOnDisk || !remoteReceiptPath || !user?.id) {
+      return;
+    }
+    let cancelled = false;
+    async function loadSignedUrl(path: string, userId: string) {
+      setLoadingCloudImage(true);
+      try {
+        const url = await getSignedBillImageUrl(path, userId);
+        if (!cancelled && url) {
+          setSignedCloudImageUrl(url);
+        }
+      } finally {
+        if (!cancelled) {
+          setLoadingCloudImage(false);
+        }
+      }
+    }
+    void loadSignedUrl(remoteReceiptPath, user.id);
+    return () => {
+      cancelled = true;
+    };
+  }, [imageAvailableOnDisk, remoteReceiptPath, user?.id]);
+
+  const displayImageUri = imageAvailableOnDisk
+    ? attachedImageUri
+    : signedCloudImageUrl;
+  const hasAnyReceiptSource = Boolean(attachedImageUri || remoteReceiptPath);
 
   const getAttentionBadge = (
     key: OcrFieldKey,
@@ -295,22 +330,15 @@ function ReviewBillForm({
           : 'manual_draft';
 
       const ownerUserId =
-        existingRecord?.userId !== undefined
+        existingRecord?.userId !== undefined && existingRecord.userId !== null
           ? existingRecord.userId
           : (user?.id ?? null);
 
-      let receiptImagePath = existingRecord?.receiptImagePath ?? null;
-      if (!receiptImagePath && attachedImageUri && ownerUserId) {
-        const cleanExt = attachedImageUri.split('.').pop()?.split('?')[0] || 'jpg';
-        receiptImagePath = buildReceiptStoragePath(
-          ownerUserId,
-          collectionDate.trim(),
-          `${billNumber.trim()}.${cleanExt}`
-        );
-      }
+      const receiptImagePath = existingRecord?.receiptImagePath ?? null;
 
       await onSaveRecord({
         id: existingRecord?.id,
+        cloudId: existingRecord?.cloudId ?? undefined,
         userId: ownerUserId,
         billNumber,
         collectionDate,
@@ -331,7 +359,7 @@ function ReviewBillForm({
           extraction?.rawText ?? existingRecord?.ocrRawText ?? null,
         isDemo: isEditingDemo,
         entrySource,
-        syncStatus: isEditingDemo ? 'demo_sample' : 'local_only',
+        syncStatus: isEditingDemo ? 'demo_sample' : 'pending',
         notes,
       });
 
@@ -479,11 +507,11 @@ function ReviewBillForm({
           />
         ))}
 
-        {attachedImageUri ? (
+        {hasAnyReceiptSource ? (
           <View style={[styles.sectionCard, CardShadow]}>
             <View style={styles.imageHeaderRow}>
               <Text style={styles.sectionTitle}>Scanned Bill Receipt</Text>
-              {imageAvailableOnDisk ? (
+              {displayImageUri ? (
                 <Pressable
                   onPress={() => setShowImageModal(true)}
                   accessibilityRole="button"
@@ -498,13 +526,13 @@ function ReviewBillForm({
               ) : null}
             </View>
 
-            {imageAvailableOnDisk ? (
+            {displayImageUri ? (
               <Pressable
                 onPress={() => setShowImageModal(true)}
                 accessibilityRole="button"
                 accessibilityLabel="Enlarge scanned milk bill photo">
                 <Image
-                  source={{ uri: attachedImageUri }}
+                  source={{ uri: displayImageUri }}
                   style={styles.receiptPreview}
                   contentFit="contain"
                 />
@@ -512,12 +540,16 @@ function ReviewBillForm({
             ) : (
               <View style={styles.missingImageBox}>
                 <MaterialCommunityIcons
-                  name="image-broken-variant"
+                  name={loadingCloudImage ? 'cloud-download-outline' : 'image-broken-variant'}
                   size={28}
-                  color={Palette.warning}
+                  color={loadingCloudImage ? Palette.primary : Palette.warning}
                 />
                 <Text style={styles.missingImageText}>
-                  Original scanned image file is no longer available on this device.
+                  {loadingCloudImage
+                    ? 'Loading your private receipt photo from cloud...'
+                    : remoteReceiptPath && !isSignedIn
+                      ? 'Sign in with Google to view your private cloud receipt image.'
+                      : 'Private receipt image is unavailable offline.'}
                 </Text>
               </View>
             )}
@@ -781,24 +813,66 @@ function ReviewBillForm({
         </View>
 
         <View style={styles.cloudNoticeCard}>
-          <MaterialCommunityIcons
-            name={
-              isSignedIn && supabaseConfig.isConfigured
-                ? 'cloud-check-outline'
-                : 'cloud-off-outline'
-            }
-            size={20}
-            color={
-              isSignedIn && supabaseConfig.isConfigured
-                ? Palette.success
-                : Palette.textSecondary
-            }
-          />
-          <Text style={styles.cloudNoticeText}>
-            {isSignedIn && user && supabaseConfig.isConfigured
-              ? `Signed in as ${user.email}. Record and receipt photo are stored locally in SQLite and prepared for Phase 4 Supabase sync.`
-              : 'Supabase cloud sync is disabled until configured and signed in. Verified records and scanned bill photos are stored safely offline in SQLite.'}
-          </Text>
+          <View style={styles.cloudNoticeHeader}>
+            <MaterialCommunityIcons
+              name={
+                existingRecord?.syncStatus === 'failed'
+                  ? 'cloud-alert-outline'
+                  : existingRecord?.syncStatus === 'synced'
+                    ? 'cloud-check-outline'
+                    : isSignedIn && supabaseConfig.isConfigured
+                      ? 'cloud-upload-outline'
+                      : 'cloud-off-outline'
+              }
+              size={20}
+              color={
+                existingRecord?.syncStatus === 'failed'
+                  ? Palette.danger
+                  : existingRecord?.syncStatus === 'synced'
+                    ? Palette.success
+                    : isSignedIn && supabaseConfig.isConfigured
+                      ? Palette.primary
+                      : Palette.textSecondary
+              }
+            />
+            <Text style={styles.cloudNoticeText}>
+              {existingRecord?.isDemo
+                ? 'Demo sample bill stays local on this device and never uploads to Supabase.'
+                : existingRecord?.syncStatus === 'synced'
+                  ? `Synced to Supabase${existingRecord.receiptImagePath ? ' (including private receipt photo)' : ''}.`
+                  : existingRecord?.syncStatus === 'failed'
+                    ? `Cloud sync failed: ${existingRecord.syncError ?? 'Please retry when online.'}`
+                    : existingRecord?.syncStatus === 'syncing'
+                      ? 'Uploading bill to Supabase...'
+                      : isSignedIn && user && supabaseConfig.isConfigured
+                        ? `Signed in as ${user.email}. Record will save locally first and sync to Supabase automatically.`
+                        : 'Offline / signed-out mode: record saves safely to SQLite and will sync after signing in.'}
+            </Text>
+          </View>
+
+          {existingRecord &&
+          !existingRecord.isDemo &&
+          isSignedIn &&
+          supabaseConfig.isConfigured &&
+          existingRecord.syncStatus !== 'synced' ? (
+            <AppButton
+              label={retryingSync ? 'Syncing Bill...' : 'Retry Cloud Sync'}
+              icon="cloud-sync-outline"
+              variant={existingRecord.syncStatus === 'failed' ? 'primary' : 'secondary'}
+              loading={retryingSync}
+              onPress={async () => {
+                setRetryingSync(true);
+                try {
+                  const res = await onRetrySync(existingRecord.id);
+                  if (!res.ok && res.error) {
+                    Alert.alert('Cloud Sync Notice', res.error);
+                  }
+                } finally {
+                  setRetryingSync(false);
+                }
+              }}
+            />
+          ) : null}
         </View>
 
         <View style={styles.actionsWrap}>
@@ -824,7 +898,7 @@ function ReviewBillForm({
         </View>
       </ScrollView>
 
-      {attachedImageUri && imageAvailableOnDisk ? (
+      {displayImageUri ? (
         <Modal
           visible={showImageModal}
           transparent
@@ -842,7 +916,7 @@ function ReviewBillForm({
               </Pressable>
             </View>
             <Image
-              source={{ uri: attachedImageUri }}
+              source={{ uri: displayImageUri }}
               style={styles.modalImage}
               contentFit="contain"
             />
@@ -867,9 +941,11 @@ export default function ReviewBillScreen() {
   const isNewMode = params.mode === 'new' || Boolean(draftId) || !recordId;
 
   const {
+    records,
     profile,
     activeUserId,
     saveRecord,
+    retryRecordSync,
     checkDuplicateRecord,
     removeRecord,
   } = useDairy();
@@ -913,7 +989,10 @@ export default function ReviewBillScreen() {
     };
   }, [isNewMode, recordId, activeUserId]);
 
-  const activeRecord = isNewMode ? null : existingRecord;
+  const liveRecord = !isNewMode && recordId
+    ? (records.find((r) => r.id === recordId) ?? existingRecord)
+    : null;
+  const activeRecord = isNewMode ? null : liveRecord;
 
   return (
     <ScreenContainer
@@ -959,6 +1038,7 @@ export default function ReviewBillScreen() {
           scanDraft={scanDraft}
           profile={profile}
           onSaveRecord={saveRecord}
+          onRetrySync={retryRecordSync}
           onCheckDuplicate={checkDuplicateRecord}
           onRemoveRecord={removeRecord}
         />
@@ -1146,14 +1226,17 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   cloudNoticeCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
     backgroundColor: Palette.surface,
     borderWidth: 1,
     borderColor: Palette.border,
     borderRadius: Radii.md,
     padding: Spacing.md,
+    gap: Spacing.sm,
+  },
+  cloudNoticeHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
   },
   cloudNoticeText: {
     flex: 1,

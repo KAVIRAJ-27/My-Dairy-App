@@ -1,3 +1,4 @@
+import * as Crypto from 'expo-crypto';
 import * as SQLite from 'expo-sqlite';
 import { Platform } from 'react-native';
 
@@ -11,12 +12,25 @@ import type {
   MilkBillRecord,
   MilkShift,
   MilkType,
+  PendingDeletionRecord,
 } from '@/types/dairy';
 
 const DB_NAME = 'my_dairy.db';
 
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export function generateUuidV4(): string {
+  return Crypto.randomUUID();
+}
+
+export function isValidUuid(value: string | null | undefined): boolean {
+  return Boolean(value && UUID_REGEX.test(value.trim()));
+}
+
 interface MilkRecordRow {
   id: string;
+  cloud_id?: string | null;
   user_id?: string | null;
   bill_number: string;
   collection_date: string;
@@ -35,11 +49,21 @@ interface MilkRecordRow {
   receipt_image_path?: string | null;
   ocr_raw_text?: string | null;
   sync_status: string;
+  sync_error?: string | null;
+  last_synced_at?: string | null;
   entry_source: string;
   is_demo: number;
   notes: string;
   created_at: string;
   updated_at: string;
+}
+
+interface PendingDeletionRow {
+  id: string;
+  cloud_id: string;
+  user_id: string;
+  receipt_image_path: string | null;
+  created_at: string;
 }
 
 interface FarmerProfileRow {
@@ -70,7 +94,10 @@ let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
 // Web fallback memory store so web preview works without COOP/COEP WASM headers,
 // while Android and iOS use real expo-sqlite persistence.
 let webRecordsMemory: MilkBillRecord[] = [...DEMO_MILK_RECORDS];
+let webPendingDeletionsMemory: PendingDeletionRecord[] = [];
 let webProfileMemory: FarmerProfile = { ...DEMO_PROFILE };
+let webLastAuthUserId: string | null = null;
+let webUnownedRequiresExplicitClaim = false;
 let webInitialized = false;
 
 function mapEntrySource(raw: string): EntrySource {
@@ -79,9 +106,27 @@ function mapEntrySource(raw: string): EntrySource {
   return 'demo';
 }
 
+function mapSyncStatus(raw: string, isDemo: boolean): BillSyncStatus {
+  if (isDemo || raw === 'demo_sample') return 'demo_sample';
+  if (raw === 'syncing') return 'syncing';
+  if (raw === 'synced') return 'synced';
+  if (raw === 'failed') return 'failed';
+  return 'pending';
+}
+
 function mapRowToRecord(row: MilkRecordRow): MilkBillRecord {
+  const isDemo = row.is_demo === 1;
+  const resolvedCloudId = isDemo
+    ? null
+    : isValidUuid(row.cloud_id)
+      ? row.cloud_id!
+      : isValidUuid(row.id)
+        ? row.id
+        : null;
+
   return {
     id: row.id,
+    cloudId: resolvedCloudId,
     userId: row.user_id ?? null,
     billNumber: row.bill_number,
     collectionDate: row.collection_date,
@@ -101,11 +146,11 @@ function mapRowToRecord(row: MilkRecordRow): MilkBillRecord {
     localImageUri: row.local_image_uri ?? null,
     receiptImagePath: row.receipt_image_path ?? null,
     ocrRawText: row.ocr_raw_text ?? null,
-    syncStatus: (row.sync_status === 'local_only'
-      ? 'local_only'
-      : 'demo_sample') as BillSyncStatus,
+    syncStatus: mapSyncStatus(row.sync_status, isDemo),
+    syncError: row.sync_error ?? null,
+    lastSyncedAt: row.last_synced_at ?? null,
     entrySource: mapEntrySource(row.entry_source),
-    isDemo: row.is_demo === 1,
+    isDemo,
     notes: row.notes,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -135,6 +180,9 @@ function isRecordVisibleToFarmer(
   record: MilkBillRecord,
   activeUserId: string | null
 ): boolean {
+  if (record.isDemo) {
+    return true;
+  }
   if (record.userId === null) {
     return true;
   }
@@ -154,13 +202,14 @@ async function insertRecordSql(
 ): Promise<void> {
   await db.runAsync(
     `INSERT OR REPLACE INTO milk_records (
-      id, user_id, bill_number, collection_date, shift, milk_type, society_name,
+      id, cloud_id, user_id, bill_number, collection_date, shift, milk_type, society_name,
       farmer_name, farmer_code, quantity_liters, fat_percent, snf_percent,
       protein_percent, rate_per_liter, total_amount, local_image_uri,
-      receipt_image_path, ocr_raw_text, sync_status, entry_source, is_demo,
-      notes, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      receipt_image_path, ocr_raw_text, sync_status, sync_error, last_synced_at,
+      entry_source, is_demo, notes, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     record.id,
+    record.cloudId,
     record.userId,
     record.billNumber,
     record.collectionDate,
@@ -179,6 +228,8 @@ async function insertRecordSql(
     record.receiptImagePath,
     record.ocrRawText,
     record.syncStatus,
+    record.syncError,
+    record.lastSyncedAt,
     record.entrySource,
     record.isDemo ? 1 : 0,
     record.notes,
@@ -205,6 +256,9 @@ async function ensureSchemaMigrations(db: SQLite.SQLiteDatabase): Promise<void> 
   );
   const recordNames = new Set(recordCols.map((c) => c.name));
 
+  if (!recordNames.has('cloud_id')) {
+    await db.execAsync('ALTER TABLE milk_records ADD COLUMN cloud_id TEXT;');
+  }
   if (!recordNames.has('user_id')) {
     await db.execAsync('ALTER TABLE milk_records ADD COLUMN user_id TEXT;');
   }
@@ -222,6 +276,32 @@ async function ensureSchemaMigrations(db: SQLite.SQLiteDatabase): Promise<void> 
   if (!recordNames.has('ocr_raw_text')) {
     await db.execAsync('ALTER TABLE milk_records ADD COLUMN ocr_raw_text TEXT;');
   }
+  if (!recordNames.has('sync_error')) {
+    await db.execAsync('ALTER TABLE milk_records ADD COLUMN sync_error TEXT;');
+  }
+  if (!recordNames.has('last_synced_at')) {
+    await db.execAsync('ALTER TABLE milk_records ADD COLUMN last_synced_at TEXT;');
+  }
+
+  // Migrate legacy local_only status rows to pending and recover interrupted syncing rows.
+  await db.execAsync(`
+    UPDATE milk_records
+    SET sync_status = 'pending'
+    WHERE is_demo = 0 AND sync_status IN ('local_only', 'syncing');
+  `);
+
+  // Ensure every non-demo local record has a valid UUID cloud_id for Supabase upserts.
+  const rowsMissingCloudId = await db.getAllAsync<{ id: string }>(
+    'SELECT id FROM milk_records WHERE is_demo = 0 AND (cloud_id IS NULL OR cloud_id = "")'
+  );
+  for (const row of rowsMissingCloudId) {
+    const cloudUuid = isValidUuid(row.id) ? row.id : generateUuidV4();
+    await db.runAsync(
+      'UPDATE milk_records SET cloud_id = ? WHERE id = ?',
+      cloudUuid,
+      row.id
+    );
+  }
 }
 
 export async function initializeDatabase(): Promise<void> {
@@ -229,6 +309,7 @@ export async function initializeDatabase(): Promise<void> {
     if (!webInitialized) {
       webRecordsMemory = [...DEMO_MILK_RECORDS];
       webProfileMemory = { ...DEMO_PROFILE };
+      webPendingDeletionsMemory = [];
       webInitialized = true;
     }
     return;
@@ -261,6 +342,7 @@ export async function initializeDatabase(): Promise<void> {
 
     CREATE TABLE IF NOT EXISTS milk_records (
       id TEXT PRIMARY KEY NOT NULL,
+      cloud_id TEXT,
       user_id TEXT,
       bill_number TEXT NOT NULL,
       collection_date TEXT NOT NULL,
@@ -279,11 +361,21 @@ export async function initializeDatabase(): Promise<void> {
       receipt_image_path TEXT,
       ocr_raw_text TEXT,
       sync_status TEXT NOT NULL,
+      sync_error TEXT,
+      last_synced_at TEXT,
       entry_source TEXT NOT NULL,
       is_demo INTEGER NOT NULL DEFAULT 0,
       notes TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS pending_deletions (
+      id TEXT PRIMARY KEY NOT NULL,
+      cloud_id TEXT NOT NULL,
+      user_id TEXT NOT NULL,
+      receipt_image_path TEXT,
+      created_at TEXT NOT NULL
     );
   `);
 
@@ -346,13 +438,13 @@ export async function getAllMilkRecords(
   const rows = activeUserId
     ? await db.getAllAsync<MilkRecordRow>(
         `SELECT * FROM milk_records
-         WHERE user_id IS NULL OR user_id = ?
+         WHERE is_demo = 1 OR user_id IS NULL OR user_id = ?
          ORDER BY collection_date DESC, created_at DESC`,
         activeUserId
       )
     : await db.getAllAsync<MilkRecordRow>(
         `SELECT * FROM milk_records
-         WHERE user_id IS NULL
+         WHERE is_demo = 1 OR user_id IS NULL
          ORDER BY collection_date DESC, created_at DESC`
       );
   return rows.map(mapRowToRecord);
@@ -383,6 +475,31 @@ export async function getMilkRecordById(
     return null;
   }
   return mapped;
+}
+
+export async function getMilkRecordByCloudId(
+  cloudId: string,
+  userId: string
+): Promise<MilkBillRecord | null> {
+  if (Platform.OS === 'web') {
+    return (
+      webRecordsMemory.find(
+        (item) =>
+          (item.cloudId === cloudId || item.id === cloudId) &&
+          item.userId === userId
+      ) ?? null
+    );
+  }
+
+  const db = await getDatabase();
+  const row = await db.getFirstAsync<MilkRecordRow>(
+    `SELECT * FROM milk_records
+     WHERE (cloud_id = ? OR id = ?) AND user_id = ?`,
+    cloudId,
+    cloudId,
+    userId
+  );
+  return row ? mapRowToRecord(row) : null;
 }
 
 export async function findDuplicateMilkRecord(params: {
@@ -419,11 +536,19 @@ export async function saveMilkRecord(
   activeUserId: string | null = null
 ): Promise<MilkBillRecord> {
   const now = new Date().toISOString();
-  const id = input.id ?? `bill-${Date.now()}`;
   const isDemo = input.isDemo ?? false;
+  const id = input.id ?? (isDemo ? `demo-${Date.now()}` : generateUuidV4());
+  const cloudId = isDemo
+    ? null
+    : isValidUuid(input.cloudId)
+      ? input.cloudId!
+      : isValidUuid(id)
+        ? id
+        : generateUuidV4();
 
   const record: MilkBillRecord = {
     id,
+    cloudId,
     userId: input.userId !== undefined ? input.userId : activeUserId,
     billNumber: input.billNumber.trim(),
     collectionDate: input.collectionDate.trim(),
@@ -443,7 +568,9 @@ export async function saveMilkRecord(
     localImageUri: input.localImageUri ?? null,
     receiptImagePath: input.receiptImagePath ?? null,
     ocrRawText: input.ocrRawText ?? null,
-    syncStatus: input.syncStatus ?? (isDemo ? 'demo_sample' : 'local_only'),
+    syncStatus: input.syncStatus ?? (isDemo ? 'demo_sample' : 'pending'),
+    syncError: input.syncError ?? null,
+    lastSyncedAt: input.lastSyncedAt ?? null,
     entrySource: input.entrySource ?? (isDemo ? 'demo' : 'manual_draft'),
     isDemo,
     notes: (input.notes ?? '').trim(),
@@ -466,9 +593,211 @@ export async function saveMilkRecord(
   const existing = await getMilkRecordById(id, activeUserId);
   if (existing) {
     record.createdAt = existing.createdAt;
+    if (!record.cloudId && existing.cloudId) {
+      record.cloudId = existing.cloudId;
+    }
   }
   await insertRecordSql(db, record);
   return record;
+}
+
+export async function updateRecordSyncState(
+  id: string,
+  updates: {
+    syncStatus: BillSyncStatus;
+    syncError?: string | null;
+    lastSyncedAt?: string | null;
+    receiptImagePath?: string | null;
+    cloudId?: string | null;
+    userId?: string | null;
+  }
+): Promise<void> {
+  if (Platform.OS === 'web') {
+    const idx = webRecordsMemory.findIndex((item) => item.id === id);
+    if (idx >= 0) {
+      const current = webRecordsMemory[idx];
+      webRecordsMemory[idx] = {
+        ...current,
+        syncStatus: updates.syncStatus,
+        syncError:
+          updates.syncError !== undefined ? updates.syncError : current.syncError,
+        lastSyncedAt:
+          updates.lastSyncedAt !== undefined
+            ? updates.lastSyncedAt
+            : current.lastSyncedAt,
+        receiptImagePath:
+          updates.receiptImagePath !== undefined
+            ? updates.receiptImagePath
+            : current.receiptImagePath,
+        cloudId: updates.cloudId !== undefined ? updates.cloudId : current.cloudId,
+        userId: updates.userId !== undefined ? updates.userId : current.userId,
+      };
+    }
+    return;
+  }
+
+  const db = await getDatabase();
+  const current = await db.getFirstAsync<MilkRecordRow>(
+    'SELECT * FROM milk_records WHERE id = ?',
+    id
+  );
+  if (!current) {
+    return;
+  }
+
+  await db.runAsync(
+    `UPDATE milk_records
+     SET sync_status = ?,
+         sync_error = ?,
+         last_synced_at = ?,
+         receipt_image_path = ?,
+         cloud_id = ?,
+         user_id = ?
+     WHERE id = ?`,
+    updates.syncStatus,
+    updates.syncError !== undefined ? updates.syncError : (current.sync_error ?? null),
+    updates.lastSyncedAt !== undefined
+      ? updates.lastSyncedAt
+      : (current.last_synced_at ?? null),
+    updates.receiptImagePath !== undefined
+      ? updates.receiptImagePath
+      : (current.receipt_image_path ?? null),
+    updates.cloudId !== undefined ? updates.cloudId : (current.cloud_id ?? null),
+    updates.userId !== undefined ? updates.userId : (current.user_id ?? null),
+    id
+  );
+}
+
+export async function getPendingSyncRecordsForUser(
+  userId: string
+): Promise<MilkBillRecord[]> {
+  const all = await getAllMilkRecords(userId);
+  return all.filter(
+    (record) =>
+      !record.isDemo &&
+      record.userId === userId &&
+      (record.syncStatus === 'pending' || record.syncStatus === 'failed')
+  );
+}
+
+export async function getUnassignedOfflineRecordsCount(): Promise<number> {
+  const all = await getAllMilkRecords(null);
+  return all.filter((record) => !record.isDemo && record.userId === null).length;
+}
+
+export async function assignUnownedOfflineRecordsToUser(
+  userId: string
+): Promise<number> {
+  if (Platform.OS === 'web') {
+    let count = 0;
+    webRecordsMemory = webRecordsMemory.map((item) => {
+      if (!item.isDemo && item.userId === null) {
+        count += 1;
+        return {
+          ...item,
+          userId,
+          syncStatus: 'pending',
+          syncError: null,
+        };
+      }
+      return item;
+    });
+    return count;
+  }
+
+  const db = await getDatabase();
+  const result = await db.runAsync(
+    `UPDATE milk_records
+     SET user_id = ?,
+         sync_status = CASE WHEN sync_status = 'synced' THEN 'synced' ELSE 'pending' END,
+         sync_error = NULL
+     WHERE is_demo = 0 AND user_id IS NULL`,
+    userId
+  );
+  return result.changes;
+}
+
+export async function getLastAuthenticatedUserId(): Promise<string | null> {
+  if (Platform.OS === 'web') {
+    return webLastAuthUserId;
+  }
+  const db = await getDatabase();
+  const row = await db.getFirstAsync<MetaRow>(
+    'SELECT value FROM app_meta WHERE key = ?',
+    'last_authenticated_user_id'
+  );
+  return row?.value || null;
+}
+
+export async function setLastAuthenticatedUserId(userId: string): Promise<void> {
+  if (Platform.OS === 'web') {
+    webLastAuthUserId = userId;
+    return;
+  }
+  const db = await getDatabase();
+  await db.runAsync(
+    'INSERT OR REPLACE INTO app_meta (key, value) VALUES (?, ?)',
+    'last_authenticated_user_id',
+    userId
+  );
+}
+
+export async function getUnownedOfflineRequiresClaim(): Promise<boolean> {
+  if (Platform.OS === 'web') {
+    return webUnownedRequiresExplicitClaim;
+  }
+  const db = await getDatabase();
+  const row = await db.getFirstAsync<MetaRow>(
+    'SELECT value FROM app_meta WHERE key = ?',
+    'unowned_requires_explicit_claim'
+  );
+  return row?.value === '1';
+}
+
+export async function setUnownedOfflineRequiresClaim(required: boolean): Promise<void> {
+  if (Platform.OS === 'web') {
+    webUnownedRequiresExplicitClaim = required;
+    return;
+  }
+  const db = await getDatabase();
+  await db.runAsync(
+    'INSERT OR REPLACE INTO app_meta (key, value) VALUES (?, ?)',
+    'unowned_requires_explicit_claim',
+    required ? '1' : '0'
+  );
+}
+
+export async function getPendingDeletions(
+  userId: string
+): Promise<PendingDeletionRecord[]> {
+  if (Platform.OS === 'web') {
+    return webPendingDeletionsMemory.filter((item) => item.userId === userId);
+  }
+
+  const db = await getDatabase();
+  const rows = await db.getAllAsync<PendingDeletionRow>(
+    'SELECT * FROM pending_deletions WHERE user_id = ? ORDER BY created_at ASC',
+    userId
+  );
+  return rows.map((row) => ({
+    id: row.id,
+    cloudId: row.cloud_id,
+    userId: row.user_id,
+    receiptImagePath: row.receipt_image_path,
+    createdAt: row.created_at,
+  }));
+}
+
+export async function removePendingDeletion(id: string): Promise<void> {
+  if (Platform.OS === 'web') {
+    webPendingDeletionsMemory = webPendingDeletionsMemory.filter(
+      (item) => item.id !== id
+    );
+    return;
+  }
+
+  const db = await getDatabase();
+  await db.runAsync('DELETE FROM pending_deletions WHERE id = ?', id);
 }
 
 export async function deleteMilkRecord(
@@ -480,13 +809,44 @@ export async function deleteMilkRecord(
     return;
   }
 
+  const shouldQueueCloudDelete =
+    !existing.isDemo &&
+    Boolean(existing.cloudId) &&
+    Boolean(existing.lastSyncedAt) &&
+    Boolean(existing.userId) &&
+    existing.userId === activeUserId;
+
   if (Platform.OS === 'web') {
+    if (shouldQueueCloudDelete && existing.cloudId && existing.userId) {
+      webPendingDeletionsMemory.push({
+        id: `del-${Date.now()}`,
+        cloudId: existing.cloudId,
+        userId: existing.userId,
+        receiptImagePath: existing.receiptImagePath,
+        createdAt: new Date().toISOString(),
+      });
+    }
     webRecordsMemory = webRecordsMemory.filter((item) => item.id !== id);
     return;
   }
 
   const db = await getDatabase();
-  await db.runAsync('DELETE FROM milk_records WHERE id = ?', id);
+  await db.withTransactionAsync(async () => {
+    if (shouldQueueCloudDelete && existing.cloudId && existing.userId) {
+      await db.runAsync(
+        `INSERT OR REPLACE INTO pending_deletions (
+          id, cloud_id, user_id, receipt_image_path, created_at
+        ) VALUES (?, ?, ?, ?, ?)`,
+        generateUuidV4(),
+        existing.cloudId,
+        existing.userId,
+        existing.receiptImagePath,
+        new Date().toISOString()
+      );
+    }
+    await db.runAsync('DELETE FROM milk_records WHERE id = ?', id);
+  });
+
   if (existing.localImageUri) {
     await deleteLocalBillImage(existing.localImageUri);
   }
@@ -507,11 +867,13 @@ export async function clearAllMilkRecords(
   const db = await getDatabase();
   if (activeUserId) {
     await db.runAsync(
-      'DELETE FROM milk_records WHERE user_id IS NULL OR user_id = ?',
+      'DELETE FROM milk_records WHERE is_demo = 1 OR user_id IS NULL OR user_id = ?',
       activeUserId
     );
   } else {
-    await db.runAsync('DELETE FROM milk_records WHERE user_id IS NULL');
+    await db.runAsync(
+      'DELETE FROM milk_records WHERE is_demo = 1 OR user_id IS NULL'
+    );
   }
 
   for (const item of visible) {

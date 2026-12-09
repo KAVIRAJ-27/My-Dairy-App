@@ -30,10 +30,12 @@ export default function HomeScreen() {
     records,
     profile,
     dashboard,
+    cloudSync,
     isLoading,
     error,
     refreshData,
     restoreDemoData,
+    syncNow,
   } = useDairy();
   const [refreshing, setRefreshing] = useState(false);
 
@@ -189,29 +191,57 @@ export default function HomeScreen() {
                 />
               </View>
 
-              <Pressable
-                onPress={() => router.push('/(tabs)/profile')}
-                accessibilityRole="button"
-                style={({ pressed }) => [
+              <View
+                style={[
                   styles.syncStatusCard,
-                  isSignedIn && styles.syncAuthorizedCard,
-                  pressed && styles.pressed,
+                  isSignedIn &&
+                    dashboard.failedSyncCount === 0 &&
+                    styles.syncAuthorizedCard,
+                  dashboard.failedSyncCount > 0 && styles.syncFailedCard,
                 ]}>
-                <View style={styles.syncStatusLeft}>
+                <Pressable
+                  onPress={() => router.push('/(tabs)/profile')}
+                  accessibilityRole="button"
+                  style={({ pressed }) => [
+                    styles.syncStatusLeft,
+                    pressed && styles.pressed,
+                  ]}>
                   <MaterialCommunityIcons
-                    name={isSignedIn ? 'cloud-check-outline' : 'cloud-off-outline'}
+                    name={
+                      dashboard.failedSyncCount > 0
+                        ? 'cloud-alert-outline'
+                        : isSignedIn
+                          ? 'cloud-check-outline'
+                          : 'cloud-off-outline'
+                    }
                     size={22}
-                    color={isSignedIn ? Palette.success : Palette.primary}
+                    color={
+                      dashboard.failedSyncCount > 0
+                        ? Palette.danger
+                        : isSignedIn
+                          ? Palette.success
+                          : Palette.primary
+                    }
                   />
                   <View style={styles.syncTextBlock}>
                     <Text style={styles.syncTitle}>
                       {isSignedIn && user
-                        ? `Supabase Account: ${user.email}`
+                        ? cloudSync.isSyncing
+                          ? 'Syncing with Supabase...'
+                          : dashboard.failedSyncCount > 0
+                            ? `${dashboard.failedSyncCount} Bill(s) Failed to Sync`
+                            : dashboard.pendingSyncCount > 0
+                              ? `${dashboard.pendingSyncCount} Bill(s) Pending Upload`
+                              : `Cloud Synced • ${user.email}`
                         : 'Cloud Account: Not Signed In'}
                     </Text>
                     <Text style={styles.syncSubtitle}>
                       {isSignedIn
-                        ? 'Records are stored locally in SQLite. Cloud sync & receipt upload arrive in Phase 3.'
+                        ? cloudSync.lastError
+                          ? cloudSync.lastError
+                          : `${dashboard.syncedCount} synced • ${dashboard.pendingSyncCount} pending${
+                              cloudSync.isOnline === false ? ' • Offline' : ''
+                            }`
                         : 'Records are saved locally in SQLite. Tap to sign in with Google in Profile & Settings.'}
                     </Text>
                   </View>
@@ -220,8 +250,27 @@ export default function HomeScreen() {
                     size={20}
                     color={Palette.textMuted}
                   />
-                </View>
-              </Pressable>
+                </Pressable>
+
+                {isSignedIn &&
+                (dashboard.pendingSyncCount > 0 || dashboard.failedSyncCount > 0) ? (
+                  <View style={styles.syncActionWrap}>
+                    <AppButton
+                      label={
+                        cloudSync.isSyncing
+                          ? 'Syncing...'
+                          : dashboard.failedSyncCount > 0
+                            ? 'Retry Failed Sync'
+                            : 'Sync Pending Bills'
+                      }
+                      icon="cloud-sync-outline"
+                      variant={dashboard.failedSyncCount > 0 ? 'primary' : 'success'}
+                      loading={cloudSync.isSyncing}
+                      onPress={() => void syncNow()}
+                    />
+                  </View>
+                ) : null}
+              </View>
 
               <View style={styles.sectionHeader}>
                 <Text style={styles.sectionTitle}>Recent Milk Bills</Text>
@@ -351,10 +400,18 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Palette.border,
     padding: Spacing.md,
+    gap: Spacing.sm,
   },
   syncAuthorizedCard: {
     backgroundColor: Palette.successTint,
     borderColor: Palette.successBorder,
+  },
+  syncFailedCard: {
+    backgroundColor: Palette.dangerTint,
+    borderColor: Palette.dangerBorder,
+  },
+  syncActionWrap: {
+    marginTop: Spacing.xs,
   },
   syncStatusLeft: {
     flexDirection: 'row',

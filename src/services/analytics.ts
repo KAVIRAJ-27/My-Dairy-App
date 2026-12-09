@@ -90,6 +90,9 @@ export function computeDashboardSummary(records: MilkBillRecord[]): DashboardSum
       totalBills: 0,
       localSavedCount: 0,
       demoCount: 0,
+      pendingSyncCount: 0,
+      failedSyncCount: 0,
+      syncedCount: 0,
       latestRecord: null,
     };
   }
@@ -100,6 +103,9 @@ export function computeDashboardSummary(records: MilkBillRecord[]): DashboardSum
   let snfWeighted = 0;
   let localSavedCount = 0;
   let demoCount = 0;
+  let pendingSyncCount = 0;
+  let failedSyncCount = 0;
+  let syncedCount = 0;
 
   for (const record of records) {
     totalLiters += record.quantityLiters;
@@ -111,6 +117,13 @@ export function computeDashboardSummary(records: MilkBillRecord[]): DashboardSum
       demoCount += 1;
     } else {
       localSavedCount += 1;
+      if (record.syncStatus === 'synced') {
+        syncedCount += 1;
+      } else if (record.syncStatus === 'failed') {
+        failedSyncCount += 1;
+      } else if (record.syncStatus === 'pending' || record.syncStatus === 'syncing') {
+        pendingSyncCount += 1;
+      }
     }
   }
 
@@ -125,6 +138,9 @@ export function computeDashboardSummary(records: MilkBillRecord[]): DashboardSum
     totalBills: records.length,
     localSavedCount,
     demoCount,
+    pendingSyncCount,
+    failedSyncCount,
+    syncedCount,
     latestRecord: records[0] ?? null,
   };
 }

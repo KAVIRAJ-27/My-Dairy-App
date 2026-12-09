@@ -11,26 +11,39 @@ import {
   View,
 } from 'react-native';
 
+import { AppButton } from '@/components/AppButton';
 import { AppHeader } from '@/components/AppHeader';
 import { DemoBanner } from '@/components/DemoBanner';
 import { MilkRecordCard } from '@/components/MilkRecordCard';
 import { ScreenContainer } from '@/components/ScreenContainer';
 import { EmptyState, ErrorState, LoadingState } from '@/components/StateView';
 import { Palette, Radii, Spacing, TouchTargets, Typography } from '@/constants/theme';
+import { useAuth } from '@/context/AuthContext';
 import { useDairy } from '@/context/DairyContext';
 import type { HistoryFilter, MilkBillRecord } from '@/types/dairy';
 
-const FILTERS: HistoryFilter[] = ['All', 'Scanned', 'Morning', 'Evening', 'Local'];
+const FILTERS: HistoryFilter[] = [
+  'All',
+  'Scanned',
+  'Pending',
+  'Synced',
+  'Morning',
+  'Evening',
+];
 
 export default function HistoryScreen() {
   const router = useRouter();
+  const { isSignedIn } = useAuth();
   const {
     records,
     profile,
+    dashboard,
+    cloudSync,
     isLoading,
     error,
     refreshData,
     restoreDemoData,
+    syncNow,
   } = useDairy();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -49,7 +62,21 @@ export default function HistoryScreen() {
       ) {
         return false;
       }
-      if (activeFilter === 'Local' && record.isDemo) return false;
+      if (activeFilter === 'Pending') {
+        if (
+          record.isDemo ||
+          (record.syncStatus !== 'pending' &&
+            record.syncStatus !== 'syncing' &&
+            record.syncStatus !== 'failed')
+        ) {
+          return false;
+        }
+      }
+      if (activeFilter === 'Synced') {
+        if (record.isDemo || record.syncStatus !== 'synced') {
+          return false;
+        }
+      }
 
       if (!q) return true;
       return (
@@ -182,14 +209,48 @@ export default function HistoryScreen() {
               />
             }
             ListHeaderComponent={
-              records.some((r) => r.isDemo) && filteredRecords.length > 0 ? (
-                <View style={styles.bannerSpacing}>
+              <View style={styles.listHeaderWrap}>
+                {isSignedIn &&
+                (dashboard.pendingSyncCount > 0 ||
+                  dashboard.failedSyncCount > 0 ||
+                  cloudSync.lastError) ? (
+                  <View style={styles.syncHeaderCard}>
+                    <View style={styles.syncHeaderTextWrap}>
+                      <Text style={styles.syncHeaderTitle}>
+                        {dashboard.failedSyncCount > 0
+                          ? `${dashboard.failedSyncCount} bill(s) failed to sync`
+                          : `${dashboard.pendingSyncCount} bill(s) waiting to sync`}
+                      </Text>
+                      <Text style={styles.syncHeaderSub}>
+                        {cloudSync.lastError ??
+                          (cloudSync.isOnline === false
+                            ? 'Device is offline. Will retry automatically when online.'
+                            : 'Tap below to upload pending bills and receipt photos.')}
+                      </Text>
+                    </View>
+                    <AppButton
+                      label={
+                        cloudSync.isSyncing
+                          ? 'Syncing...'
+                          : dashboard.failedSyncCount > 0
+                            ? 'Retry Failed Sync'
+                            : 'Sync Now'
+                      }
+                      icon="cloud-sync-outline"
+                      variant={dashboard.failedSyncCount > 0 ? 'primary' : 'success'}
+                      loading={cloudSync.isSyncing}
+                      onPress={() => void syncNow()}
+                    />
+                  </View>
+                ) : null}
+
+                {records.some((r) => r.isDemo) && filteredRecords.length > 0 ? (
                   <DemoBanner
                     title="Demo & Local Records"
                     message="Tap any bill card to review or edit details. Demo samples are labeled DEMO."
                   />
-                </View>
-              ) : undefined
+                ) : null}
+              </View>
             }
             ListEmptyComponent={
               records.length === 0 ? (
@@ -320,8 +381,30 @@ const styles = StyleSheet.create({
     gap: Spacing.md,
     paddingBottom: Spacing.xxxl,
   },
-  bannerSpacing: {
+  listHeaderWrap: {
+    gap: Spacing.sm,
     marginBottom: Spacing.xs,
+  },
+  syncHeaderCard: {
+    backgroundColor: Palette.surface,
+    borderWidth: 1,
+    borderColor: Palette.border,
+    borderRadius: Radii.md,
+    padding: Spacing.md,
+    gap: Spacing.sm,
+  },
+  syncHeaderTextWrap: {
+    gap: 2,
+  },
+  syncHeaderTitle: {
+    ...Typography.label,
+    color: Palette.textPrimary,
+    fontWeight: '700',
+  },
+  syncHeaderSub: {
+    ...Typography.caption,
+    color: Palette.textSecondary,
+    lineHeight: 18,
   },
   pressed: {
     opacity: 0.75,

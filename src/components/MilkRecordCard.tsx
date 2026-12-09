@@ -68,10 +68,25 @@ export function MilkRecordCard({
             <View style={styles.demoBadge}>
               <Text style={styles.demoBadgeText}>DEMO</Text>
             </View>
+          ) : record.syncStatus === 'synced' ? (
+            <View style={styles.syncedBadge}>
+              <MaterialCommunityIcons name="cloud-check-outline" size={12} color={Palette.success} />
+              <Text style={styles.syncedBadgeText}>Synced</Text>
+            </View>
+          ) : record.syncStatus === 'syncing' ? (
+            <View style={styles.pendingBadge}>
+              <MaterialCommunityIcons name="cloud-sync-outline" size={12} color={Palette.primary} />
+              <Text style={styles.pendingBadgeText}>Syncing</Text>
+            </View>
+          ) : record.syncStatus === 'failed' ? (
+            <View style={styles.failedBadge}>
+              <MaterialCommunityIcons name="cloud-alert-outline" size={12} color={Palette.danger} />
+              <Text style={styles.failedBadgeText}>Sync Failed</Text>
+            </View>
           ) : (
-            <View style={styles.localBadge}>
-              <MaterialCommunityIcons name="database-check" size={12} color={Palette.success} />
-              <Text style={styles.localBadgeText}>Saved Locally</Text>
+            <View style={styles.pendingBadge}>
+              <MaterialCommunityIcons name="cloud-upload-outline" size={12} color={Palette.warning} />
+              <Text style={styles.pendingWarnText}>Pending Sync</Text>
             </View>
           )}
         </View>
@@ -208,7 +223,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: Palette.primary,
   },
-  localBadge: {
+  syncedBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
@@ -219,11 +234,51 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
     borderRadius: Radii.pill,
   },
-  localBadgeText: {
+  syncedBadgeText: {
     ...Typography.caption,
     fontSize: 11,
     fontWeight: '700',
     color: Palette.success,
+  },
+  pendingBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: Palette.warningTint,
+    borderWidth: 1,
+    borderColor: Palette.warningBorder,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 3,
+    borderRadius: Radii.pill,
+  },
+  pendingBadgeText: {
+    ...Typography.caption,
+    fontSize: 11,
+    fontWeight: '700',
+    color: Palette.primary,
+  },
+  pendingWarnText: {
+    ...Typography.caption,
+    fontSize: 11,
+    fontWeight: '700',
+    color: Palette.warning,
+  },
+  failedBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: Palette.dangerTint,
+    borderWidth: 1,
+    borderColor: Palette.dangerBorder,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 3,
+    borderRadius: Radii.pill,
+  },
+  failedBadgeText: {
+    ...Typography.caption,
+    fontSize: 11,
+    fontWeight: '700',
+    color: Palette.danger,
   },
   mainMetricsRow: {
     flexDirection: 'row',

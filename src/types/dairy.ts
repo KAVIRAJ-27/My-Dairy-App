@@ -3,15 +3,20 @@ export type MilkShift = 'Morning' | 'Evening';
 export type MilkType = 'Cow' | 'Buffalo' | 'Mixed';
 
 /**
- * Local persistence and cloud sync readiness state for a milk bill record.
- * Note: Cloud sync to Supabase is scheduled for Phase 4.
+ * Local persistence and Supabase cloud synchronization status for a milk bill record.
  */
-export type BillSyncStatus = 'local_only' | 'demo_sample';
+export type BillSyncStatus =
+  | 'demo_sample'
+  | 'pending'
+  | 'syncing'
+  | 'synced'
+  | 'failed';
 
 export type EntrySource = 'demo' | 'manual_draft' | 'ocr_scan';
 
 export interface MilkBillRecord {
   id: string;
+  cloudId: string | null;
   userId: string | null;
   billNumber: string;
   collectionDate: string; // YYYY-MM-DD
@@ -30,6 +35,8 @@ export interface MilkBillRecord {
   receiptImagePath: string | null;
   ocrRawText: string | null;
   syncStatus: BillSyncStatus;
+  syncError: string | null;
+  lastSyncedAt: string | null;
   entrySource: EntrySource;
   isDemo: boolean;
   notes: string;
@@ -39,6 +46,7 @@ export interface MilkBillRecord {
 
 export interface MilkBillInput {
   id?: string;
+  cloudId?: string | null;
   userId?: string | null;
   billNumber: string;
   collectionDate: string;
@@ -57,9 +65,19 @@ export interface MilkBillInput {
   receiptImagePath?: string | null;
   ocrRawText?: string | null;
   syncStatus?: BillSyncStatus;
+  syncError?: string | null;
+  lastSyncedAt?: string | null;
   entrySource?: EntrySource;
   isDemo?: boolean;
   notes?: string;
+}
+
+export interface PendingDeletionRecord {
+  id: string;
+  cloudId: string;
+  userId: string;
+  receiptImagePath: string | null;
+  createdAt: string;
 }
 
 export interface FarmerProfile {
@@ -86,6 +104,9 @@ export interface DashboardSummary {
   totalBills: number;
   localSavedCount: number;
   demoCount: number;
+  pendingSyncCount: number;
+  failedSyncCount: number;
+  syncedCount: number;
   latestRecord: MilkBillRecord | null;
 }
 
@@ -125,4 +146,18 @@ export interface AnalyticsSummary {
   dailySeries: DailyMetricPoint[];
 }
 
-export type HistoryFilter = 'All' | 'Morning' | 'Evening' | 'Scanned' | 'Local';
+export type HistoryFilter =
+  | 'All'
+  | 'Scanned'
+  | 'Morning'
+  | 'Evening'
+  | 'Pending'
+  | 'Synced';
+
+export interface CloudSyncSummary {
+  isSyncing: boolean;
+  isOnline: boolean | null;
+  lastRunAt: string | null;
+  lastMessage: string | null;
+  lastError: string | null;
+}

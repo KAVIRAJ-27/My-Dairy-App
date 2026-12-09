@@ -7,6 +7,7 @@ import { AppButton } from '@/components/AppButton';
 import { DemoBanner } from '@/components/DemoBanner';
 import { CardShadow, Palette, Radii, Spacing, Typography } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
+import { useDairy } from '@/context/DairyContext';
 
 interface SupabaseAccountCardProps {
   compact?: boolean;
@@ -31,6 +32,14 @@ export function SupabaseAccountCard({
     signInWithGoogle,
     signOut,
   } = useAuth();
+
+  const {
+    dashboard,
+    cloudSync,
+    unassignedOfflineCount,
+    syncNow,
+    claimOfflineRecordsAndSync,
+  } = useDairy();
 
   const isAuthBusy = authStatus === 'loading';
   const isBusy = isRestoring || isAuthBusy;
@@ -62,6 +71,8 @@ export function SupabaseAccountCard({
       </View>
     );
   }
+
+  const pendingOrFailed = dashboard.pendingSyncCount + dashboard.failedSyncCount;
 
   return (
     <View style={[styles.card, CardShadow]}>
@@ -170,29 +181,102 @@ export function SupabaseAccountCard({
                   />
                   <Text style={styles.verifiedPillText}>Supabase Authenticated</Text>
                 </View>
+                {cloudSync.isOnline !== null ? (
+                  <View
+                    style={
+                      cloudSync.isOnline ? styles.onlinePill : styles.offlinePill
+                    }>
+                    <Text
+                      style={
+                        cloudSync.isOnline
+                          ? styles.onlinePillText
+                          : styles.offlinePillText
+                      }>
+                      {cloudSync.isOnline ? 'Online' : 'Offline'}
+                    </Text>
+                  </View>
+                ) : null}
               </View>
             </View>
           </View>
 
           <View style={styles.cloudStatusBox}>
             <Text style={styles.cloudStatusTitle}>Cloud Sync & Storage Status</Text>
-            <View style={styles.cloudStatusPill}>
-              <Text style={styles.cloudStatusPillText}>
-                Account Linked • Cloud Sync Arrives in Phase 3
-              </Text>
+
+            <View style={styles.syncCountsRow}>
+              <View style={[styles.countChip, styles.syncedChip]}>
+                <Text style={styles.syncedChipText}>
+                  {dashboard.syncedCount} Synced
+                </Text>
+              </View>
+              <View style={[styles.countChip, styles.pendingChip]}>
+                <Text style={styles.pendingChipText}>
+                  {dashboard.pendingSyncCount} Pending
+                </Text>
+              </View>
+              {dashboard.failedSyncCount > 0 ? (
+                <View style={[styles.countChip, styles.failedChip]}>
+                  <Text style={styles.failedChipText}>
+                    {dashboard.failedSyncCount} Failed
+                  </Text>
+                </View>
+              ) : null}
             </View>
+
+            {cloudSync.lastError ? (
+              <Text style={styles.syncErrorText}>{cloudSync.lastError}</Text>
+            ) : cloudSync.lastMessage ? (
+              <Text style={styles.syncMessageText}>{cloudSync.lastMessage}</Text>
+            ) : (
+              <Text style={styles.helperText}>
+                Verified bills sync to your private Supabase records and bill photos
+                upload to the private milk-bills bucket.
+              </Text>
+            )}
+
             {!compact ? (
               <Text style={styles.uuidText} selectable>
                 Farmer User ID: {user.id}
               </Text>
             ) : null}
-            <Text style={styles.helperText}>
-              Your milk records remain saved locally in SQLite. Phase 3 will sync records
-              to PostgreSQL and upload scanned bill images to the private milk-bills bucket.
-            </Text>
+
+            {!compact && unassignedOfflineCount > 0 ? (
+              <View style={styles.unassignedBox}>
+                <Text style={styles.unassignedText}>
+                  {unassignedOfflineCount} offline bill(s) on this device have no
+                  farmer account assigned yet.
+                </Text>
+                <AppButton
+                  label={`Assign & Sync ${unassignedOfflineCount} Offline Bill(s)`}
+                  icon="account-arrow-right-outline"
+                  variant="secondary"
+                  loading={cloudSync.isSyncing}
+                  onPress={() => void claimOfflineRecordsAndSync()}
+                />
+              </View>
+            ) : null}
           </View>
 
           <View style={styles.actionsWrap}>
+            {!compact ? (
+              <AppButton
+                label={
+                  cloudSync.isSyncing
+                    ? 'Syncing with Supabase...'
+                    : dashboard.failedSyncCount > 0
+                      ? 'Retry Failed Syncs'
+                      : pendingOrFailed > 0
+                        ? `Sync ${pendingOrFailed} Pending Bill(s)`
+                        : 'Sync Now with Cloud'
+                }
+                icon="cloud-sync-outline"
+                variant={dashboard.failedSyncCount > 0 ? 'primary' : 'success'}
+                loading={cloudSync.isSyncing}
+                disabled={isBusy}
+                onPress={() => void syncNow()}
+              />
+            ) : null}
+
             {onSignedInAction ? (
               <AppButton
                 label={signedInActionLabel}
@@ -205,7 +289,7 @@ export function SupabaseAccountCard({
               label="Sign Out"
               icon="logout"
               variant="outline"
-              disabled={isBusy}
+              disabled={isBusy || cloudSync.isSyncing}
               onPress={handleLogoutPress}
             />
           </View>
@@ -214,8 +298,8 @@ export function SupabaseAccountCard({
         <View style={styles.actionsWrap}>
           {!compact ? (
             <Text style={styles.helperText}>
-              Sign in with Google through Supabase Auth. New farmers get an account
-              automatically, and your records stay isolated by your unique user ID.
+              Sign in with Google through Supabase Auth to back up verified bills and
+              scanned receipts under your own private farmer account.
             </Text>
           ) : null}
           <AppButton
@@ -380,6 +464,30 @@ const styles = StyleSheet.create({
     color: Palette.success,
     fontWeight: '700',
   },
+  onlinePill: {
+    backgroundColor: Palette.primaryTint,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 2,
+    borderRadius: Radii.pill,
+  },
+  onlinePillText: {
+    ...Typography.caption,
+    fontSize: 11,
+    color: Palette.primary,
+    fontWeight: '700',
+  },
+  offlinePill: {
+    backgroundColor: Palette.warningTint,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 2,
+    borderRadius: Radii.pill,
+  },
+  offlinePillText: {
+    ...Typography.caption,
+    fontSize: 11,
+    color: Palette.warning,
+    fontWeight: '700',
+  },
   cloudStatusBox: {
     borderTopWidth: 1,
     borderTopColor: Palette.border,
@@ -390,19 +498,54 @@ const styles = StyleSheet.create({
     ...Typography.cardTitle,
     color: Palette.textPrimary,
   },
-  cloudStatusPill: {
-    alignSelf: 'flex-start',
-    backgroundColor: Palette.primaryTint,
-    borderWidth: 1,
-    borderColor: Palette.primaryTintBorder,
+  syncCountsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.xs,
+  },
+  countChip: {
     borderRadius: Radii.pill,
+    borderWidth: 1,
     paddingHorizontal: Spacing.md,
     paddingVertical: 4,
   },
-  cloudStatusPillText: {
+  syncedChip: {
+    backgroundColor: Palette.successTint,
+    borderColor: Palette.successBorder,
+  },
+  syncedChipText: {
+    ...Typography.caption,
+    color: Palette.success,
+    fontWeight: '700',
+  },
+  pendingChip: {
+    backgroundColor: Palette.primaryTint,
+    borderColor: Palette.primaryTintBorder,
+  },
+  pendingChipText: {
     ...Typography.caption,
     color: Palette.primaryDark,
     fontWeight: '700',
+  },
+  failedChip: {
+    backgroundColor: Palette.dangerTint,
+    borderColor: Palette.dangerBorder,
+  },
+  failedChipText: {
+    ...Typography.caption,
+    color: Palette.danger,
+    fontWeight: '700',
+  },
+  syncMessageText: {
+    ...Typography.caption,
+    color: Palette.success,
+    fontWeight: '600',
+    lineHeight: 18,
+  },
+  syncErrorText: {
+    ...Typography.caption,
+    color: Palette.danger,
+    lineHeight: 18,
   },
   uuidText: {
     ...Typography.caption,
@@ -413,6 +556,19 @@ const styles = StyleSheet.create({
     ...Typography.caption,
     color: Palette.textSecondary,
     lineHeight: 18,
+  },
+  unassignedBox: {
+    backgroundColor: Palette.warningTint,
+    borderWidth: 1,
+    borderColor: Palette.warningBorder,
+    borderRadius: Radii.md,
+    padding: Spacing.md,
+    gap: Spacing.sm,
+  },
+  unassignedText: {
+    ...Typography.caption,
+    color: Palette.warning,
+    fontWeight: '600',
   },
   actionsWrap: {
     gap: Spacing.sm,

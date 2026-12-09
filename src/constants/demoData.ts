@@ -17,12 +17,12 @@ export const DEMO_PROFILE: FarmerProfile = {
 
 /**
  * Sample milk society bill records clearly flagged with `isDemo: true`
- * and `entrySource: 'demo'` so users can explore the dashboard, history,
- * analytics, and review screens before Phase 2 OCR is connected.
+ * and `entrySource: 'demo'`. Demo rows never sync to Supabase.
  */
 export const DEMO_MILK_RECORDS: MilkBillRecord[] = [
   {
     id: 'demo-bill-001',
+    cloudId: null,
     userId: null,
     billNumber: 'DEMO-241208-M',
     collectionDate: '2026-12-08',
@@ -41,6 +41,8 @@ export const DEMO_MILK_RECORDS: MilkBillRecord[] = [
     receiptImagePath: null,
     ocrRawText: null,
     syncStatus: 'demo_sample',
+    syncError: null,
+    lastSyncedAt: null,
     entrySource: 'demo',
     isDemo: true,
     notes: 'Sample morning collection bill for preview',
@@ -49,6 +51,7 @@ export const DEMO_MILK_RECORDS: MilkBillRecord[] = [
   },
   {
     id: 'demo-bill-002',
+    cloudId: null,
     userId: null,
     billNumber: 'DEMO-241207-E',
     collectionDate: '2026-12-07',
@@ -67,6 +70,8 @@ export const DEMO_MILK_RECORDS: MilkBillRecord[] = [
     receiptImagePath: null,
     ocrRawText: null,
     syncStatus: 'demo_sample',
+    syncError: null,
+    lastSyncedAt: null,
     entrySource: 'demo',
     isDemo: true,
     notes: 'Sample evening collection bill for preview',
@@ -75,6 +80,7 @@ export const DEMO_MILK_RECORDS: MilkBillRecord[] = [
   },
   {
     id: 'demo-bill-003',
+    cloudId: null,
     userId: null,
     billNumber: 'DEMO-241207-M',
     collectionDate: '2026-12-07',
@@ -93,6 +99,8 @@ export const DEMO_MILK_RECORDS: MilkBillRecord[] = [
     receiptImagePath: null,
     ocrRawText: null,
     syncStatus: 'demo_sample',
+    syncError: null,
+    lastSyncedAt: null,
     entrySource: 'demo',
     isDemo: true,
     notes: 'Sample cow milk bill for preview',
@@ -101,6 +109,7 @@ export const DEMO_MILK_RECORDS: MilkBillRecord[] = [
   },
   {
     id: 'demo-bill-004',
+    cloudId: null,
     userId: null,
     billNumber: 'DEMO-241206-E',
     collectionDate: '2026-12-06',
@@ -119,6 +128,8 @@ export const DEMO_MILK_RECORDS: MilkBillRecord[] = [
     receiptImagePath: null,
     ocrRawText: null,
     syncStatus: 'demo_sample',
+    syncError: null,
+    lastSyncedAt: null,
     entrySource: 'demo',
     isDemo: true,
     notes: 'Sample bill without protein reading',
@@ -127,6 +138,7 @@ export const DEMO_MILK_RECORDS: MilkBillRecord[] = [
   },
   {
     id: 'demo-bill-005',
+    cloudId: null,
     userId: null,
     billNumber: 'DEMO-241206-M',
     collectionDate: '2026-12-06',
@@ -145,6 +157,8 @@ export const DEMO_MILK_RECORDS: MilkBillRecord[] = [
     receiptImagePath: null,
     ocrRawText: null,
     syncStatus: 'demo_sample',
+    syncError: null,
+    lastSyncedAt: null,
     entrySource: 'demo',
     isDemo: true,
     notes: 'Sample high-fat morning collection',
@@ -153,6 +167,7 @@ export const DEMO_MILK_RECORDS: MilkBillRecord[] = [
   },
   {
     id: 'demo-bill-006',
+    cloudId: null,
     userId: null,
     billNumber: 'DEMO-241205-E',
     collectionDate: '2026-12-05',
@@ -171,6 +186,8 @@ export const DEMO_MILK_RECORDS: MilkBillRecord[] = [
     receiptImagePath: null,
     ocrRawText: null,
     syncStatus: 'demo_sample',
+    syncError: null,
+    lastSyncedAt: null,
     entrySource: 'demo',
     isDemo: true,
     notes: 'Sample evening cow milk collection',
@@ -179,6 +196,7 @@ export const DEMO_MILK_RECORDS: MilkBillRecord[] = [
   },
   {
     id: 'demo-bill-007',
+    cloudId: null,
     userId: null,
     billNumber: 'DEMO-241205-M',
     collectionDate: '2026-12-05',
@@ -197,6 +215,8 @@ export const DEMO_MILK_RECORDS: MilkBillRecord[] = [
     receiptImagePath: null,
     ocrRawText: null,
     syncStatus: 'demo_sample',
+    syncError: null,
+    lastSyncedAt: null,
     entrySource: 'demo',
     isDemo: true,
     notes: 'Sample morning collection bill',

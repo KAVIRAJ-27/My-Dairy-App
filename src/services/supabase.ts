@@ -14,14 +14,35 @@ export interface SupabaseConfigStatus {
   missingReason: string | null;
 }
 
+function normalizeSupabaseOrigin(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) {
+    return '';
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return '';
+    }
+    return parsed.origin;
+  } catch {
+    return '';
+  }
+}
+
 export function getSupabaseConfigStatus(): SupabaseConfigStatus {
-  const url = process.env.EXPO_PUBLIC_SUPABASE_URL?.trim() ?? '';
+  const rawUrl = process.env.EXPO_PUBLIC_SUPABASE_URL?.trim() ?? '';
   const anonKey =
     process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY?.trim() ||
     process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim() ||
     '';
 
-  if (!url || url.includes('your-project-ref')) {
+  const lowerUrl = rawUrl.toLowerCase();
+  if (
+    !rawUrl ||
+    lowerUrl.includes('your-project-ref') ||
+    lowerUrl.includes('your_project_ref')
+  ) {
     return {
       url: '',
       isConfigured: false,
@@ -30,9 +51,24 @@ export function getSupabaseConfigStatus(): SupabaseConfigStatus {
     };
   }
 
-  if (!anonKey || anonKey.includes('your-supabase-')) {
+  const normalizedOrigin = normalizeSupabaseOrigin(rawUrl);
+  if (!normalizedOrigin) {
     return {
-      url,
+      url: '',
+      isConfigured: false,
+      missingReason:
+        'Invalid EXPO_PUBLIC_SUPABASE_URL. Use https://<project-ref>.supabase.co.',
+    };
+  }
+
+  const lowerKey = anonKey.toLowerCase();
+  if (
+    !anonKey ||
+    lowerKey.includes('your-supabase-') ||
+    lowerKey.includes('your_supabase_')
+  ) {
+    return {
+      url: normalizedOrigin,
       isConfigured: false,
       missingReason:
         'Missing EXPO_PUBLIC_SUPABASE_ANON_KEY (or EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY) in .env.',
@@ -40,7 +76,7 @@ export function getSupabaseConfigStatus(): SupabaseConfigStatus {
   }
 
   return {
-    url,
+    url: normalizedOrigin,
     isConfigured: true,
     missingReason: null,
   };
@@ -93,7 +129,7 @@ export function registerSupabaseAppStateRefresh(): void {
 }
 
 /**
- * Builds the canonical per-user Storage path for Phase 3 receipt uploads:
+ * Builds the canonical per-user Storage path for receipt uploads:
  * `<user-uuid>/<year>/<month>/<receipt-image.jpg>`
  */
 export function buildReceiptStoragePath(
@@ -103,12 +139,14 @@ export function buildReceiptStoragePath(
 ): string {
   const dateParts = recordDate.split('-');
   const now = new Date();
-  const year = dateParts[0] && /^\d{4}$/.test(dateParts[0])
-    ? dateParts[0]
-    : String(now.getFullYear());
-  const month = dateParts[1] && /^\d{2}$/.test(dateParts[1])
-    ? dateParts[1]
-    : String(now.getMonth() + 1).padStart(2, '0');
+  const year =
+    dateParts[0] && /^\d{4}$/.test(dateParts[0])
+      ? dateParts[0]
+      : String(now.getFullYear());
+  const month =
+    dateParts[1] && /^\d{2}$/.test(dateParts[1])
+      ? dateParts[1]
+      : String(now.getMonth() + 1).padStart(2, '0');
 
   const safeFile = fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
   return `${userId}/${year}/${month}/${safeFile}`;
