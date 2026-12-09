@@ -17,11 +17,14 @@ import {
   type SupabaseConfigStatus,
 } from '@/services/supabase';
 import {
+  completeSupabaseSessionFromParams,
   completeSupabaseSessionFromUrl,
   getSupabaseRedirectUri,
+  hasOAuthCallbackParams,
   mapSupabaseUser,
   signInWithGoogleSupabase,
   signOutSupabase,
+  type CallbackCompletionResult,
 } from '@/services/supabaseAuth';
 import type {
   AuthActionResult,
@@ -31,6 +34,7 @@ import type {
 
 interface AuthContextValue {
   isRestoring: boolean;
+  isProcessingCallback: boolean;
   supabaseConfig: SupabaseConfigStatus;
   redirectUri: string;
   isSignedIn: boolean;
@@ -39,6 +43,7 @@ interface AuthContextValue {
   statusMessage: string | null;
   errorMessage: string | null;
   signInWithGoogle: () => Promise<AuthActionResult>;
+  handleCallbackParams: (params: Record<string, string>) => Promise<void>;
   signOut: () => Promise<void>;
   clearFeedback: () => void;
 }
@@ -50,6 +55,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const [session, setSession] = useState<Session | null>(null);
   const [isRestoring, setIsRestoring] = useState<boolean>(supabase !== null);
+  const [isProcessingCallback, setIsProcessingCallback] = useState<boolean>(false);
   const [authStatus, setAuthStatus] = useState<AuthOperationStatus>('idle');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -68,6 +74,38 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [syncSupabaseAccountMetadata]
   );
 
+  const applyCallbackCompletion = useCallback(
+    async (completed: CallbackCompletionResult) => {
+      if (completed.cancelled) {
+        setAuthStatus('cancelled');
+        setErrorMessage(null);
+        setStatusMessage('Google Sign-In was cancelled.');
+        return;
+      }
+
+      if (completed.error) {
+        setAuthStatus('error');
+        setStatusMessage(null);
+        setErrorMessage(completed.error);
+        return;
+      }
+
+      if (completed.session) {
+        const mapped = mapSupabaseUser(completed.session.user);
+        setSession(completed.session);
+        setAuthStatus('success');
+        setErrorMessage(null);
+        setStatusMessage(
+          mapped?.email
+            ? `Signed in as ${mapped.email}`
+            : 'Signed in with Google.'
+        );
+        await syncUserToLocalDb(completed.session);
+      }
+    },
+    [syncUserToLocalDb]
+  );
+
   useEffect(() => {
     registerSupabaseAppStateRefresh();
 
@@ -78,8 +116,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const client = supabase;
     let cancelled = false;
 
-    async function restoreSession() {
+    async function bootstrapAuth() {
       try {
+        const initialUrl = await Linking.getInitialURL();
+        if (cancelled) return;
+
+        if (hasOAuthCallbackParams(initialUrl)) {
+          const completed = await completeSupabaseSessionFromUrl(initialUrl!);
+          if (cancelled) return;
+          await applyCallbackCompletion(completed);
+          return;
+        }
+
         const { data, error } = await client.auth.getSession();
         if (cancelled) return;
 
@@ -105,7 +153,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     }
 
-    void restoreSession();
+    void bootstrapAuth();
 
     const { data: authListener } = client.auth.onAuthStateChange(
       (_event, nextSession) => {
@@ -115,29 +163,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     );
 
-    const handleDeepLink = async (url: string | null) => {
-      if (!url || (!url.includes('code=') && !url.includes('access_token='))) {
+    const linkSub = Linking.addEventListener('url', (event) => {
+      if (!hasOAuthCallbackParams(event.url)) {
         return;
       }
-      const completed = await completeSupabaseSessionFromUrl(url);
-      if (cancelled) return;
-      if (completed.error) {
-        setAuthStatus('error');
-        setErrorMessage(completed.error);
-      } else if (completed.session) {
-        setSession(completed.session);
-        setAuthStatus('success');
-        setErrorMessage(null);
-        await syncUserToLocalDb(completed.session);
-      }
-    };
-
-    void Linking.getInitialURL().then((initialUrl) => {
-      void handleDeepLink(initialUrl);
-    });
-
-    const linkSub = Linking.addEventListener('url', (event) => {
-      void handleDeepLink(event.url);
+      setIsProcessingCallback(true);
+      void completeSupabaseSessionFromUrl(event.url)
+        .then(async (completed) => {
+          if (!cancelled) {
+            await applyCallbackCompletion(completed);
+          }
+        })
+        .catch((err) => {
+          if (!cancelled) {
+            setAuthStatus('error');
+            setErrorMessage(
+              err instanceof Error
+                ? err.message
+                : 'Unable to complete Google sign-in.'
+            );
+          }
+        })
+        .finally(() => {
+          if (!cancelled) {
+            setIsProcessingCallback(false);
+          }
+        });
     });
 
     return () => {
@@ -145,7 +196,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       authListener.subscription.unsubscribe();
       linkSub.remove();
     };
-  }, [syncUserToLocalDb]);
+  }, [applyCallbackCompletion, syncUserToLocalDb]);
+
+  const handleCallbackParams = useCallback(
+    async (params: Record<string, string>) => {
+      const completed = await completeSupabaseSessionFromParams(params);
+      await applyCallbackCompletion(completed);
+    },
+    [applyCallbackCompletion]
+  );
 
   const signInWithGoogle = useCallback(async (): Promise<AuthActionResult> => {
     setAuthStatus('loading');
@@ -205,6 +264,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const value = useMemo<AuthContextValue>(
     () => ({
       isRestoring,
+      isProcessingCallback,
       supabaseConfig,
       redirectUri,
       isSignedIn: session !== null && user !== null,
@@ -213,11 +273,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       statusMessage,
       errorMessage,
       signInWithGoogle,
+      handleCallbackParams,
       signOut,
       clearFeedback,
     }),
     [
       isRestoring,
+      isProcessingCallback,
       supabaseConfig,
       redirectUri,
       session,
@@ -226,6 +288,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       statusMessage,
       errorMessage,
       signInWithGoogle,
+      handleCallbackParams,
       signOut,
       clearFeedback,
     ]

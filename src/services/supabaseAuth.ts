@@ -7,6 +7,22 @@ import type { AuthActionResult, SupabaseFarmerUser } from '@/types/auth';
 
 WebBrowser.maybeCompleteAuthSession();
 
+export interface CallbackCompletionResult {
+  session: Session | null;
+  cancelled: boolean;
+  error: string | null;
+}
+
+const COMPLETED_CACHE_TTL_MS = 60_000;
+const inFlightCallbackExchanges = new Map<
+  string,
+  Promise<CallbackCompletionResult>
+>();
+const completedCallbackExchanges = new Map<
+  string,
+  { result: CallbackCompletionResult; timestamp: number }
+>();
+
 export function getSupabaseRedirectUri(): string {
   return AuthSession.makeRedirectUri({
     scheme: 'mydairyapp',
@@ -44,7 +60,7 @@ export function mapSupabaseUser(user: User | null): SupabaseFarmerUser | null {
   };
 }
 
-function extractParamsFromRedirectUrl(url: string): Record<string, string> {
+export function extractParamsFromRedirectUrl(url: string): Record<string, string> {
   const params: Record<string, string> = {};
   const queryIndex = url.indexOf('?');
   const hashIndex = url.indexOf('#');
@@ -67,21 +83,73 @@ function extractParamsFromRedirectUrl(url: string): Record<string, string> {
   return params;
 }
 
-export async function completeSupabaseSessionFromUrl(
-  redirectUrl: string
-): Promise<{ session: Session | null; error: string | null }> {
+export function hasOAuthCallbackParams(url: string | null | undefined): boolean {
+  if (!url) {
+    return false;
+  }
+  const params = extractParamsFromRedirectUrl(url);
+  return Boolean(
+    params.code ||
+      (params.access_token && params.refresh_token) ||
+      params.error
+  );
+}
+
+function getCallbackDedupeKey(params: Record<string, string>): string | null {
+  if (params.code) {
+    return `code:${params.code}`;
+  }
+  if (params.access_token) {
+    return `token:${params.access_token}`;
+  }
+  if (params.error) {
+    return `error:${params.error}:${params.error_description ?? ''}`;
+  }
+  return null;
+}
+
+function pruneExpiredCache(): void {
+  const now = Date.now();
+  for (const [key, entry] of completedCallbackExchanges.entries()) {
+    if (now - entry.timestamp > COMPLETED_CACHE_TTL_MS) {
+      completedCallbackExchanges.delete(key);
+    }
+  }
+}
+
+function isCancellationError(errorCode: string, description?: string): boolean {
+  const codeLower = errorCode.toLowerCase();
+  const descLower = (description ?? '').toLowerCase();
+  return (
+    codeLower === 'access_denied' ||
+    descLower.includes('access_denied') ||
+    descLower.includes('cancelled') ||
+    descLower.includes('canceled')
+  );
+}
+
+async function performSessionCompletion(
+  params: Record<string, string>
+): Promise<CallbackCompletionResult> {
   if (!supabase) {
     return {
       session: null,
+      cancelled: false,
       error: getSupabaseConfigStatus().missingReason ?? 'Supabase is not configured.',
     };
   }
 
-  const params = extractParamsFromRedirectUrl(redirectUrl);
-
   if (params.error) {
+    if (isCancellationError(params.error, params.error_description)) {
+      return {
+        session: null,
+        cancelled: true,
+        error: null,
+      };
+    }
     return {
       session: null,
+      cancelled: false,
       error: params.error_description || params.error,
     };
   }
@@ -89,9 +157,9 @@ export async function completeSupabaseSessionFromUrl(
   if (params.code) {
     const { data, error } = await supabase.auth.exchangeCodeForSession(params.code);
     if (error) {
-      return { session: null, error: error.message };
+      return { session: null, cancelled: false, error: error.message };
     }
-    return { session: data.session, error: null };
+    return { session: data.session, cancelled: false, error: null };
   }
 
   if (params.access_token && params.refresh_token) {
@@ -100,15 +168,63 @@ export async function completeSupabaseSessionFromUrl(
       refresh_token: params.refresh_token,
     });
     if (error) {
-      return { session: null, error: error.message };
+      return { session: null, cancelled: false, error: error.message };
     }
-    return { session: data.session, error: null };
+    return { session: data.session, cancelled: false, error: null };
   }
 
   return {
     session: null,
+    cancelled: false,
     error: 'Authentication callback did not include a valid session or authorization code.',
   };
+}
+
+/**
+ * Completes a Supabase OAuth session from extracted callback parameters.
+ * Deduplicates concurrent or repeated exchanges for the same auth code/token.
+ */
+export async function completeSupabaseSessionFromParams(
+  params: Record<string, string>
+): Promise<CallbackCompletionResult> {
+  pruneExpiredCache();
+
+  const dedupeKey = getCallbackDedupeKey(params);
+  if (dedupeKey) {
+    const cached = completedCallbackExchanges.get(dedupeKey);
+    if (cached) {
+      return cached.result;
+    }
+
+    const existingPromise = inFlightCallbackExchanges.get(dedupeKey);
+    if (existingPromise) {
+      return existingPromise;
+    }
+  }
+
+  const exchangePromise = performSessionCompletion(params).then((result) => {
+    if (dedupeKey) {
+      inFlightCallbackExchanges.delete(dedupeKey);
+      completedCallbackExchanges.set(dedupeKey, {
+        result,
+        timestamp: Date.now(),
+      });
+    }
+    return result;
+  });
+
+  if (dedupeKey) {
+    inFlightCallbackExchanges.set(dedupeKey, exchangePromise);
+  }
+
+  return exchangePromise;
+}
+
+export async function completeSupabaseSessionFromUrl(
+  redirectUrl: string
+): Promise<CallbackCompletionResult> {
+  const params = extractParamsFromRedirectUrl(redirectUrl);
+  return completeSupabaseSessionFromParams(params);
 }
 
 export async function signInWithGoogleSupabase(): Promise<{
@@ -173,6 +289,16 @@ export async function signInWithGoogleSupabase(): Promise<{
     }
 
     const completed = await completeSupabaseSessionFromUrl(browserResult.url);
+    if (completed.cancelled) {
+      return {
+        result: {
+          status: 'cancelled',
+          message: 'Google Sign-In was cancelled.',
+        },
+        session: null,
+      };
+    }
+
     if (completed.error || !completed.session) {
       return {
         result: {
@@ -206,6 +332,7 @@ export async function signInWithGoogleSupabase(): Promise<{
 }
 
 export async function signOutSupabase(): Promise<{ error: string | null }> {
+  completedCallbackExchanges.clear();
   if (!supabase) {
     return { error: null };
   }

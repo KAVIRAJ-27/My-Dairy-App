@@ -1,12 +1,19 @@
--- Migration 002: Create private 'milk-bills' Storage bucket and per-user RLS policies
--- Expected object path format: <user-uuid>/<year>/<month>/<receipt-image.jpg>
 
-INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+-- Migration 002: Create private milk-bills Storage bucket
+-- File path: <user-uuid>/<year>/<month>/<receipt-image.jpg>
+
+INSERT INTO storage.buckets (
+  id,
+  name,
+  public,
+  file_size_limit,
+  allowed_mime_types
+)
 VALUES (
   'milk-bills',
   'milk-bills',
   FALSE,
-  10485760, -- 10 MB per scanned bill image
+  10485760,
   ARRAY['image/jpeg', 'image/png', 'image/webp']
 )
 ON CONFLICT (id) DO UPDATE
@@ -15,10 +22,9 @@ SET
   file_size_limit = EXCLUDED.file_size_limit,
   allowed_mime_types = EXCLUDED.allowed_mime_types;
 
--- Ensure RLS is enabled on storage.objects (enabled by default in Supabase)
-ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
+-- RLS is already enabled on storage.objects by Supabase.
+-- Do not alter the managed table.
 
--- Users can only access files under their own UUID root folder: <auth.uid()>/...
 DROP POLICY IF EXISTS "Farmers can view own bill images" ON storage.objects;
 CREATE POLICY "Farmers can view own bill images"
   ON storage.objects
