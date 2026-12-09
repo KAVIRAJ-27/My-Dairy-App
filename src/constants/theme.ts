@@ -2,37 +2,37 @@ import { Dimensions, Platform } from 'react-native';
 
 export const Palette = {
   // Primary Blue System
-  primary: '#1565C0',
-  primaryDark: '#0D47A1',
-  primaryLight: '#1E88E5',
-  primaryTint: '#EBF4FF',
-  primaryTintBorder: '#BFD9FA',
+  primary: '#1769C4',
+  primaryDark: '#0F4C97',
+  primaryLight: '#2A85E8',
+  primaryTint: '#E8F2FE',
+  primaryTintBorder: '#C5DDFC',
 
   // Surfaces & Backgrounds
-  background: '#F5F8FC',
+  background: '#F3F7FC',
   surface: '#FFFFFF',
-  surfaceMuted: '#F0F5FB',
+  surfaceMuted: '#EEF4FB',
 
-  // Soft Green (Sync & Earnings)
-  success: '#2E7D32',
-  successLight: '#43A047',
-  successTint: '#E8F5E9',
-  successBorder: '#B9E2BD',
+  // Soft Green (Sync, Milk & Earnings)
+  success: '#1D8A4E',
+  successLight: '#29A660',
+  successTint: '#E6F6EC',
+  successBorder: '#BEE7CD',
 
   // Semantic Accents
-  warning: '#B26A00',
+  warning: '#D97706',
   warningTint: '#FFF6E5',
-  warningBorder: '#F5D399',
-  danger: '#C62828',
+  warningBorder: '#F8D69B',
+  danger: '#D32F2F',
   dangerTint: '#FDECEC',
-  dangerBorder: '#F5BDBD',
+  dangerBorder: '#F7C4C4',
 
   // Text & Borders
-  textPrimary: '#0F172A',
+  textPrimary: '#10203A',
   textSecondary: '#475569',
-  textMuted: '#64748B',
-  border: '#DCE6F2',
-  borderStrong: '#C5D5EA',
+  textMuted: '#6B7A90',
+  border: '#E1EAF5',
+  borderStrong: '#C7D7EC',
   white: '#FFFFFF',
 } as const;
 

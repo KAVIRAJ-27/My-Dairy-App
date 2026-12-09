@@ -290,6 +290,12 @@ export function parseDairyBillText(blocks: string[]): OcrBillExtraction {
     { min: 1.0, max: 10.0 }
   );
 
+  const waterStatus = extractTextNearLabel(
+    lines,
+    /\b(?:added\s*water|water(?:\s*%|content)?)\b/i,
+    2
+  );
+
   const ratePerLiter = extractNumberNearLabel(
     lines,
     /\b(?:rate(?:\s*\/\s*l(?:tr)?)?|price(?:\s*\/\s*l)?|rs\.?\s*\/\s*l)\b/i,
@@ -339,6 +345,7 @@ export function parseDairyBillText(blocks: string[]): OcrBillExtraction {
     fatPercent,
     snfPercent,
     proteinPercent,
+    waterStatus,
     ratePerLiter,
     totalAmount,
     rawText,

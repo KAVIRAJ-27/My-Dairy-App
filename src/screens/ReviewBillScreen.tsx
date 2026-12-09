@@ -16,14 +16,20 @@ import {
 
 import { AppButton } from '@/components/AppButton';
 import { AppHeader } from '@/components/AppHeader';
-import { DemoBanner } from '@/components/DemoBanner';
 import { FormField } from '@/components/FormField';
 import { ScreenContainer } from '@/components/ScreenContainer';
 import { ErrorState, LoadingState } from '@/components/StateView';
-import { CardShadow, Palette, Radii, Spacing, TouchTargets, Typography } from '@/constants/theme';
+import {
+  CardShadow,
+  Palette,
+  Radii,
+  Spacing,
+  TouchTargets,
+  Typography,
+} from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { useDairy } from '@/context/DairyContext';
-import { formatCurrency } from '@/services/analytics';
+import { formatCurrency, formatShortDate } from '@/services/analytics';
 import { getMilkRecordById } from '@/services/database';
 import { doesLocalBillImageExist } from '@/services/imageStorage';
 import {
@@ -79,15 +85,69 @@ function buildConfidenceMap(draft: PendingScanDraft | null): OcrConfidenceMap {
     fatPercent: ex.fatPercent.confidence,
     snfPercent: ex.snfPercent.confidence,
     proteinPercent: ex.proteinPercent.confidence,
+    waterStatus: ex.waterStatus?.confidence,
     ratePerLiter: ex.ratePerLiter.confidence,
     totalAmount: ex.totalAmount.confidence,
   };
+}
+
+interface SummaryFieldRowProps {
+  label: string;
+  value: string;
+  badge?: 'missing' | 'uncertain';
+  highlightValue?: boolean;
+  onPress?: () => void;
+}
+
+function SummaryFieldRow({
+  label,
+  value,
+  badge,
+  highlightValue = false,
+  onPress,
+}: SummaryFieldRowProps) {
+  const isMissing = !value.trim();
+
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={!onPress}
+      style={({ pressed }) => [
+        styles.summaryRow,
+        badge ? styles.summaryRowAttention : null,
+        pressed && onPress && styles.summaryRowPressed,
+      ]}>
+      <Text style={styles.summaryLabel}>{label}</Text>
+      <Text style={styles.summaryColon}>:</Text>
+      <View style={styles.summaryValueWrap}>
+        <Text
+          style={[
+            styles.summaryValue,
+            highlightValue && styles.summaryValueBold,
+            isMissing && styles.summaryValueEmpty,
+          ]}
+          numberOfLines={2}>
+          {isMissing ? 'Missing — tap Edit' : value}
+        </Text>
+        {badge === 'uncertain' ? (
+          <View style={styles.rowWarningPill}>
+            <Text style={styles.rowWarningText}>Check OCR</Text>
+          </View>
+        ) : badge === 'missing' ? (
+          <View style={styles.rowWarningPill}>
+            <Text style={styles.rowWarningText}>Missing</Text>
+          </View>
+        ) : null}
+      </View>
+    </Pressable>
+  );
 }
 
 interface ReviewBillFormProps {
   existingRecord: MilkBillRecord | null;
   scanDraft: PendingScanDraft | null;
   profile: FarmerProfile;
+  isNewManualMode: boolean;
   onSaveRecord: (input: MilkBillInput) => Promise<MilkBillRecord>;
   onRetrySync: (recordId: string) => Promise<{ ok: boolean; error?: string }>;
   onCheckDuplicate: (params: {
@@ -104,6 +164,7 @@ function ReviewBillForm({
   existingRecord,
   scanDraft,
   profile,
+  isNewManualMode,
   onSaveRecord,
   onRetrySync,
   onCheckDuplicate,
@@ -193,6 +254,9 @@ function ReviewBillForm({
         ? String(extraction.proteinPercent.value)
         : ''
   );
+  const [waterValue, setWaterValue] = useState(
+    extraction?.waterStatus?.value ?? ''
+  );
   const [ratePerLiter, setRatePerLiter] = useState(
     existingRecord && existingRecord.ratePerLiter !== null
       ? String(existingRecord.ratePerLiter)
@@ -211,6 +275,17 @@ function ReviewBillForm({
   );
   const [notes, setNotes] = useState(existingRecord ? existingRecord.notes : '');
 
+  const hasMissingCoreOcr =
+    isOcrMode &&
+    (!collectionDate.trim() ||
+      !quantityLiters.trim() ||
+      !fatPercent.trim() ||
+      !snfPercent.trim() ||
+      !totalAmount.trim());
+
+  const [isEditing, setIsEditing] = useState(
+    isNewManualMode || Boolean(scanDraft?.ocrError) || hasMissingCoreOcr
+  );
   const [errors, setErrors] = useState<FormErrors>({});
   const [saving, setSaving] = useState(false);
   const [retryingSync, setRetryingSync] = useState(false);
@@ -267,6 +342,18 @@ function ReviewBillForm({
     }
     return undefined;
   };
+
+  const hasAnyUncertainOrMissing =
+    isOcrMode &&
+    (Boolean(scanDraft?.ocrError) ||
+      Boolean(extraction?.warnings.length) ||
+      Boolean(getAttentionBadge('farmerCode', farmerCode)) ||
+      Boolean(getAttentionBadge('farmerName', farmerName)) ||
+      Boolean(getAttentionBadge('collectionDate', collectionDate)) ||
+      Boolean(getAttentionBadge('quantityLiters', quantityLiters)) ||
+      Boolean(getAttentionBadge('fatPercent', fatPercent)) ||
+      Boolean(getAttentionBadge('snfPercent', snfPercent)) ||
+      Boolean(getAttentionBadge('totalAmount', totalAmount)));
 
   const validateForm = (): boolean => {
     const nextErrors: FormErrors = {};
@@ -336,6 +423,12 @@ function ReviewBillForm({
 
       const receiptImagePath = existingRecord?.receiptImagePath ?? null;
 
+      const combinedNotes = waterValue.trim()
+        ? notes.trim().toLowerCase().includes('water:')
+          ? notes.trim()
+          : `${notes.trim() ? `${notes.trim()} | ` : ''}Water: ${waterValue.trim()}`
+        : notes.trim();
+
       await onSaveRecord({
         id: existingRecord?.id,
         cloudId: existingRecord?.cloudId ?? undefined,
@@ -360,7 +453,7 @@ function ReviewBillForm({
         isDemo: isEditingDemo,
         entrySource,
         syncStatus: isEditingDemo ? 'demo_sample' : 'pending',
-        notes,
+        notes: combinedNotes,
       });
 
       if (scanDraft) {
@@ -380,7 +473,6 @@ function ReviewBillForm({
         ]
       );
     } catch (err) {
-      // Scanned image remains persisted on disk and attached in UI so retry never loses it.
       Alert.alert(
         'Save Failed',
         err instanceof Error
@@ -394,6 +486,7 @@ function ReviewBillForm({
 
   const handleSavePress = async () => {
     if (!validateForm()) {
+      setIsEditing(true);
       return;
     }
 
@@ -475,42 +568,406 @@ function ReviewBillForm({
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled">
-        {existingRecord?.isDemo ? (
-          <DemoBanner
-            title="Sample Demo Bill"
-            message="This is sample demo data for testing. Changes you save are stored locally in SQLite on your phone."
-          />
-        ) : scanDraft?.ocrError ? (
-          <DemoBanner
-            tone="warning"
-            title="OCR Did Not Complete"
-            message={`${scanDraft.ocrError} Your receipt photo is attached below so you can verify and enter details manually.`}
-          />
+        {/* Top OCR Success / Warning / Status Pill matching reference */}
+        {isOcrMode && !scanDraft?.ocrError && !hasAnyUncertainOrMissing ? (
+          <View style={styles.successPillBanner}>
+            <View style={styles.pillIconCircleGreen}>
+              <MaterialCommunityIcons name="check" size={16} color={Palette.white} />
+            </View>
+            <Text style={styles.successPillText}>
+              Details extracted successfully!
+            </Text>
+          </View>
         ) : isOcrMode ? (
-          <DemoBanner
-            title="Verify OCR Bill Details"
-            message="Fields highlighted in amber were not clearly printed or could not be recognized. Check every number against your bill photo before saving."
-          />
-        ) : (
-          <DemoBanner
-            title="Manual Entry Mode"
-            message="Enter printed bill details directly from your milk society receipt. Nothing is saved until you confirm."
-          />
-        )}
+          <View style={styles.warningPillBanner}>
+            <MaterialCommunityIcons
+              name="alert-circle"
+              size={22}
+              color={Palette.warning}
+            />
+            <Text style={styles.warningPillText}>
+              {scanDraft?.ocrError
+                ? scanDraft.ocrError
+                : 'Some OCR fields are missing or uncertain. Highlighted fields need your check.'}
+            </Text>
+          </View>
+        ) : existingRecord?.isDemo ? (
+          <View style={styles.warningPillBanner}>
+            <MaterialCommunityIcons
+              name="flask-outline"
+              size={20}
+              color={Palette.warning}
+            />
+            <Text style={styles.warningPillText}>
+              Sample demo bill (local only). Edits save directly to your phone SQLite.
+            </Text>
+          </View>
+        ) : isNewManualMode ? (
+          <View style={styles.infoPillBanner}>
+            <MaterialCommunityIcons
+              name="information"
+              size={20}
+              color={Palette.primary}
+            />
+            <Text style={styles.infoPillText}>
+              Enter the printed bill details from your milk society receipt.
+            </Text>
+          </View>
+        ) : null}
 
         {extraction?.warnings.map((warning) => (
-          <DemoBanner
-            key={warning}
-            tone="warning"
-            title="Verification Check"
-            message={warning}
-          />
+          <View key={warning} style={styles.warningPillBanner}>
+            <MaterialCommunityIcons
+              name="alert-circle-outline"
+              size={18}
+              color={Palette.warning}
+            />
+            <Text style={styles.warningPillText}>{warning}</Text>
+          </View>
         ))}
 
+        {/* Structured Details Card (when not actively editing inputs) */}
+        {!isEditing ? (
+          <View style={[styles.summarySheetCard, CardShadow]}>
+            <View style={styles.summaryGroup}>
+              <SummaryFieldRow
+                label="Farmer ID"
+                value={farmerCode}
+                badge={getAttentionBadge('farmerCode', farmerCode)}
+                onPress={() => setIsEditing(true)}
+              />
+              <SummaryFieldRow
+                label="Farmer Name"
+                value={farmerName}
+                badge={getAttentionBadge('farmerName', farmerName)}
+                onPress={() => setIsEditing(true)}
+              />
+              <SummaryFieldRow
+                label="Bill Date"
+                value={
+                  collectionDate.trim()
+                    ? formatShortDate(collectionDate.trim())
+                    : ''
+                }
+                badge={getAttentionBadge('collectionDate', collectionDate)}
+                onPress={() => setIsEditing(true)}
+              />
+              <SummaryFieldRow
+                label="Session"
+                value={`${shift} (${milkType})`}
+                badge={
+                  isOcrMode && confidenceMap.shift !== 'high'
+                    ? 'uncertain'
+                    : undefined
+                }
+                onPress={() => setIsEditing(true)}
+              />
+              <SummaryFieldRow
+                label="Bill No."
+                value={billNumber}
+                badge={getAttentionBadge('billNumber', billNumber)}
+                onPress={() => setIsEditing(true)}
+              />
+            </View>
+
+            <View style={styles.sheetDivider} />
+
+            <View style={styles.summaryGroup}>
+              <SummaryFieldRow
+                label="Quantity"
+                value={quantityLiters.trim() ? `${quantityLiters.trim()} L` : ''}
+                highlightValue
+                badge={getAttentionBadge('quantityLiters', quantityLiters)}
+                onPress={() => setIsEditing(true)}
+              />
+              <SummaryFieldRow
+                label="Fat"
+                value={fatPercent.trim() ? `${fatPercent.trim()} %` : ''}
+                badge={getAttentionBadge('fatPercent', fatPercent)}
+                onPress={() => setIsEditing(true)}
+              />
+              <SummaryFieldRow
+                label="SNF"
+                value={snfPercent.trim() ? `${snfPercent.trim()} %` : ''}
+                badge={getAttentionBadge('snfPercent', snfPercent)}
+                onPress={() => setIsEditing(true)}
+              />
+              <SummaryFieldRow
+                label="Protein"
+                value={
+                  proteinPercent.trim()
+                    ? `${proteinPercent.trim()} %`
+                    : 'Not printed'
+                }
+                badge={
+                  confidenceMap.proteinPercent === 'uncertain'
+                    ? 'uncertain'
+                    : undefined
+                }
+                onPress={() => setIsEditing(true)}
+              />
+              <SummaryFieldRow
+                label="Water"
+                value={waterValue.trim() ? waterValue.trim() : 'Not printed'}
+                onPress={() => setIsEditing(true)}
+              />
+            </View>
+
+            <View style={styles.sheetDivider} />
+
+            <View style={styles.summaryGroup}>
+              <SummaryFieldRow
+                label="Rate"
+                value={
+                  ratePerLiter.trim()
+                    ? `${profile.currencySymbol} ${ratePerLiter.trim()} / L`
+                    : 'Not printed'
+                }
+                badge={
+                  confidenceMap.ratePerLiter === 'uncertain'
+                    ? 'uncertain'
+                    : undefined
+                }
+                onPress={() => setIsEditing(true)}
+              />
+              <SummaryFieldRow
+                label="Amount"
+                value={
+                  displayTotal > 0
+                    ? formatCurrency(displayTotal, profile.currencySymbol)
+                    : ''
+                }
+                highlightValue
+                badge={getAttentionBadge('totalAmount', totalAmount)}
+                onPress={() => setIsEditing(true)}
+              />
+            </View>
+          </View>
+        ) : (
+          /* Editable Form Mode */
+          <>
+            <View style={[styles.sectionCard, CardShadow]}>
+              <Text style={styles.sectionTitle}>Bill & Farmer Details</Text>
+
+              <View style={styles.rowFields}>
+                <View style={styles.halfField}>
+                  <FormField
+                    label="Farmer ID"
+                    value={farmerCode}
+                    onChangeText={setFarmerCode}
+                    placeholder="F1025"
+                    attentionBadge={getAttentionBadge('farmerCode', farmerCode)}
+                  />
+                </View>
+                <View style={styles.halfField}>
+                  <FormField
+                    label="Bill Date (YYYY-MM-DD)"
+                    value={collectionDate}
+                    onChangeText={setCollectionDate}
+                    placeholder="2026-12-08"
+                    error={errors.collectionDate}
+                    attentionBadge={getAttentionBadge('collectionDate', collectionDate)}
+                  />
+                </View>
+              </View>
+
+              <FormField
+                label="Farmer Name"
+                value={farmerName}
+                onChangeText={setFarmerName}
+                placeholder="Farmer name"
+                attentionBadge={getAttentionBadge('farmerName', farmerName)}
+              />
+
+              <View style={styles.rowFields}>
+                <View style={styles.halfField}>
+                  <FormField
+                    label="Bill Number"
+                    value={billNumber}
+                    onChangeText={setBillNumber}
+                    placeholder="BILL-261208"
+                    error={errors.billNumber}
+                    attentionBadge={getAttentionBadge('billNumber', billNumber)}
+                  />
+                </View>
+                <View style={styles.halfField}>
+                  <FormField
+                    label="Society Name"
+                    value={societyName}
+                    onChangeText={setSocietyName}
+                    placeholder="Society name"
+                    error={errors.societyName}
+                    attentionBadge={getAttentionBadge('societyName', societyName)}
+                  />
+                </View>
+              </View>
+
+              <Text style={styles.selectorLabel}>Session</Text>
+              <View style={styles.chipRow}>
+                {(['Morning', 'Evening'] as const).map((option) => {
+                  const selected = shift === option;
+                  return (
+                    <Pressable
+                      key={option}
+                      onPress={() => setShift(option)}
+                      accessibilityRole="button"
+                      style={[
+                        styles.choiceChip,
+                        selected && styles.choiceChipSelected,
+                      ]}>
+                      <Text
+                        style={[
+                          styles.choiceChipText,
+                          selected && styles.choiceChipTextSelected,
+                        ]}>
+                        {option}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              <Text style={styles.selectorLabel}>Milk Type</Text>
+              <View style={styles.chipRow}>
+                {(['Buffalo', 'Cow', 'Mixed'] as const).map((option) => {
+                  const selected = milkType === option;
+                  return (
+                    <Pressable
+                      key={option}
+                      onPress={() => setMilkType(option)}
+                      accessibilityRole="button"
+                      style={[
+                        styles.choiceChip,
+                        selected && styles.choiceChipSelected,
+                      ]}>
+                      <Text
+                        style={[
+                          styles.choiceChipText,
+                          selected && styles.choiceChipTextSelected,
+                        ]}>
+                        {option}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+
+            <View style={[styles.sectionCard, CardShadow]}>
+              <Text style={styles.sectionTitle}>Milk Quantity, Quality & Payment</Text>
+
+              <View style={styles.rowFields}>
+                <View style={styles.halfField}>
+                  <FormField
+                    label="Milk Quantity"
+                    value={quantityLiters}
+                    onChangeText={setQuantityLiters}
+                    placeholder="5.0"
+                    unit="L"
+                    keyboardType="decimal-pad"
+                    error={errors.quantityLiters}
+                    attentionBadge={getAttentionBadge('quantityLiters', quantityLiters)}
+                  />
+                </View>
+                <View style={styles.halfField}>
+                  <FormField
+                    label="Rate (If Printed)"
+                    value={ratePerLiter}
+                    onChangeText={setRatePerLiter}
+                    placeholder="Optional"
+                    unit={`${profile.currencySymbol}/L`}
+                    keyboardType="decimal-pad"
+                    error={errors.ratePerLiter}
+                    attentionBadge={
+                      confidenceMap.ratePerLiter === 'uncertain'
+                        ? 'uncertain'
+                        : undefined
+                    }
+                  />
+                </View>
+              </View>
+
+              <View style={styles.rowFields}>
+                <View style={styles.halfField}>
+                  <FormField
+                    label="Fat"
+                    value={fatPercent}
+                    onChangeText={setFatPercent}
+                    placeholder="4.5"
+                    unit="%"
+                    keyboardType="decimal-pad"
+                    error={errors.fatPercent}
+                    attentionBadge={getAttentionBadge('fatPercent', fatPercent)}
+                  />
+                </View>
+                <View style={styles.halfField}>
+                  <FormField
+                    label="SNF"
+                    value={snfPercent}
+                    onChangeText={setSnfPercent}
+                    placeholder="8.6"
+                    unit="%"
+                    keyboardType="decimal-pad"
+                    error={errors.snfPercent}
+                    attentionBadge={getAttentionBadge('snfPercent', snfPercent)}
+                  />
+                </View>
+              </View>
+
+              <View style={styles.rowFields}>
+                <View style={styles.halfField}>
+                  <FormField
+                    label="Protein (Optional)"
+                    value={proteinPercent}
+                    onChangeText={setProteinPercent}
+                    placeholder="If printed"
+                    unit="%"
+                    keyboardType="decimal-pad"
+                    error={errors.proteinPercent}
+                    attentionBadge={
+                      confidenceMap.proteinPercent === 'uncertain'
+                        ? 'uncertain'
+                        : undefined
+                    }
+                  />
+                </View>
+                <View style={styles.halfField}>
+                  <FormField
+                    label="Water (If Printed)"
+                    value={waterValue}
+                    onChangeText={setWaterValue}
+                    placeholder="Nil or %"
+                  />
+                </View>
+              </View>
+
+              <FormField
+                label="Amount"
+                value={totalAmount}
+                onChangeText={setTotalAmount}
+                placeholder="98.00"
+                unit={profile.currencySymbol}
+                keyboardType="decimal-pad"
+                error={errors.totalAmount}
+                attentionBadge={getAttentionBadge('totalAmount', totalAmount)}
+              />
+
+              <FormField
+                label="Notes (Optional)"
+                value={notes}
+                onChangeText={setNotes}
+                placeholder="Any remarks on quality or deduction"
+                multiline
+              />
+            </View>
+          </>
+        )}
+
+        {/* Scanned Receipt Image Card */}
         {hasAnyReceiptSource ? (
           <View style={[styles.sectionCard, CardShadow]}>
             <View style={styles.imageHeaderRow}>
-              <Text style={styles.sectionTitle}>Scanned Bill Receipt</Text>
+              <Text style={styles.sectionTitle}>Scanned Bill Photo</Text>
               {displayImageUri ? (
                 <Pressable
                   onPress={() => setShowImageModal(true)}
@@ -579,239 +1036,7 @@ function ReviewBillForm({
           </View>
         ) : null}
 
-        <View style={[styles.totalBanner, CardShadow]}>
-          <View>
-            <Text style={styles.totalLabel}>Printed Bill Payment</Text>
-            <Text style={styles.totalValue}>
-              {displayTotal > 0
-                ? formatCurrency(displayTotal, profile.currencySymbol)
-                : 'Not entered'}
-            </Text>
-          </View>
-          <View style={styles.societyBadge}>
-            <MaterialCommunityIcons
-              name="receipt-text-check-outline"
-              size={18}
-              color={Palette.success}
-            />
-            <Text style={styles.societyBadgeText}>Society Calculated</Text>
-          </View>
-        </View>
-
-        <View style={[styles.sectionCard, CardShadow]}>
-          <Text style={styles.sectionTitle}>Collection Info</Text>
-
-          <View style={styles.rowFields}>
-            <View style={styles.halfField}>
-              <FormField
-                label="Bill Number"
-                value={billNumber}
-                onChangeText={setBillNumber}
-                placeholder="BILL-261208"
-                error={errors.billNumber}
-                attentionBadge={getAttentionBadge('billNumber', billNumber)}
-              />
-            </View>
-            <View style={styles.halfField}>
-              <FormField
-                label="Date (YYYY-MM-DD)"
-                value={collectionDate}
-                onChangeText={setCollectionDate}
-                placeholder="2026-12-08"
-                error={errors.collectionDate}
-                attentionBadge={getAttentionBadge('collectionDate', collectionDate)}
-              />
-            </View>
-          </View>
-
-          <View style={styles.selectorHeader}>
-            <Text style={styles.selectorLabel}>Milk Session</Text>
-            {isOcrMode && confidenceMap.shift !== 'high' ? (
-              <Text style={styles.selectorHint}>Verify session</Text>
-            ) : null}
-          </View>
-          <View style={styles.chipRow}>
-            {(['Morning', 'Evening'] as const).map((option) => {
-              const selected = shift === option;
-              return (
-                <Pressable
-                  key={option}
-                  onPress={() => setShift(option)}
-                  accessibilityRole="button"
-                  style={[
-                    styles.choiceChip,
-                    selected && styles.choiceChipSelected,
-                  ]}>
-                  <Text
-                    style={[
-                      styles.choiceChipText,
-                      selected && styles.choiceChipTextSelected,
-                    ]}>
-                    {option}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-
-          <View style={styles.selectorHeader}>
-            <Text style={styles.selectorLabel}>Milk Type</Text>
-            {isOcrMode && confidenceMap.milkType !== 'high' ? (
-              <Text style={styles.selectorHint}>Verify milk type</Text>
-            ) : null}
-          </View>
-          <View style={styles.chipRow}>
-            {(['Buffalo', 'Cow', 'Mixed'] as const).map((option) => {
-              const selected = milkType === option;
-              return (
-                <Pressable
-                  key={option}
-                  onPress={() => setMilkType(option)}
-                  accessibilityRole="button"
-                  style={[
-                    styles.choiceChip,
-                    selected && styles.choiceChipSelected,
-                  ]}>
-                  <Text
-                    style={[
-                      styles.choiceChipText,
-                      selected && styles.choiceChipTextSelected,
-                    ]}>
-                    {option}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-
-          <FormField
-            label="Milk Society Name"
-            value={societyName}
-            onChangeText={setSocietyName}
-            placeholder="Society Name"
-            error={errors.societyName}
-            attentionBadge={getAttentionBadge('societyName', societyName)}
-          />
-
-          <View style={styles.rowFields}>
-            <View style={styles.halfField}>
-              <FormField
-                label="Farmer Name"
-                value={farmerName}
-                onChangeText={setFarmerName}
-                placeholder="Farmer Name"
-                attentionBadge={getAttentionBadge('farmerName', farmerName)}
-              />
-            </View>
-            <View style={styles.halfField}>
-              <FormField
-                label="Farmer Code / ID"
-                value={farmerCode}
-                onChangeText={setFarmerCode}
-                placeholder="FM-1042"
-                attentionBadge={getAttentionBadge('farmerCode', farmerCode)}
-              />
-            </View>
-          </View>
-        </View>
-
-        <View style={[styles.sectionCard, CardShadow]}>
-          <Text style={styles.sectionTitle}>Milk Quantity, Quality & Payment</Text>
-
-          <View style={styles.rowFields}>
-            <View style={styles.halfField}>
-              <FormField
-                label="Quantity"
-                value={quantityLiters}
-                onChangeText={setQuantityLiters}
-                placeholder="18.5"
-                unit="L"
-                keyboardType="decimal-pad"
-                error={errors.quantityLiters}
-                attentionBadge={getAttentionBadge('quantityLiters', quantityLiters)}
-              />
-            </View>
-            <View style={styles.halfField}>
-              <FormField
-                label="Rate / Litre (Optional)"
-                value={ratePerLiter}
-                onChangeText={setRatePerLiter}
-                placeholder="If printed"
-                unit={`${profile.currencySymbol}/L`}
-                keyboardType="decimal-pad"
-                error={errors.ratePerLiter}
-                attentionBadge={
-                  confidenceMap.ratePerLiter === 'uncertain' ? 'uncertain' : undefined
-                }
-              />
-            </View>
-          </View>
-
-          <View style={styles.rowFields}>
-            <View style={styles.halfField}>
-              <FormField
-                label="Fat"
-                value={fatPercent}
-                onChangeText={setFatPercent}
-                placeholder="6.8"
-                unit="%"
-                keyboardType="decimal-pad"
-                error={errors.fatPercent}
-                attentionBadge={getAttentionBadge('fatPercent', fatPercent)}
-              />
-            </View>
-            <View style={styles.halfField}>
-              <FormField
-                label="SNF"
-                value={snfPercent}
-                onChangeText={setSnfPercent}
-                placeholder="9.1"
-                unit="%"
-                keyboardType="decimal-pad"
-                error={errors.snfPercent}
-                attentionBadge={getAttentionBadge('snfPercent', snfPercent)}
-              />
-            </View>
-          </View>
-
-          <View style={styles.rowFields}>
-            <View style={styles.halfField}>
-              <FormField
-                label="Protein (If Printed)"
-                value={proteinPercent}
-                onChangeText={setProteinPercent}
-                placeholder="Optional"
-                unit="%"
-                keyboardType="decimal-pad"
-                error={errors.proteinPercent}
-                attentionBadge={
-                  confidenceMap.proteinPercent === 'uncertain' ? 'uncertain' : undefined
-                }
-              />
-            </View>
-            <View style={styles.halfField}>
-              <FormField
-                label="Total Amount"
-                value={totalAmount}
-                onChangeText={setTotalAmount}
-                placeholder="1080.40"
-                unit={profile.currencySymbol}
-                keyboardType="decimal-pad"
-                error={errors.totalAmount}
-                attentionBadge={getAttentionBadge('totalAmount', totalAmount)}
-              />
-            </View>
-          </View>
-
-          <FormField
-            label="Notes (Optional)"
-            value={notes}
-            onChangeText={setNotes}
-            placeholder="Any remarks about quality or deduction"
-            multiline
-          />
-        </View>
-
+        {/* Cloud Sync Notice Card */}
         <View style={styles.cloudNoticeCard}>
           <View style={styles.cloudNoticeHeader}>
             <MaterialCommunityIcons
@@ -839,14 +1064,14 @@ function ReviewBillForm({
               {existingRecord?.isDemo
                 ? 'Demo sample bill stays local on this device and never uploads to Supabase.'
                 : existingRecord?.syncStatus === 'synced'
-                  ? `Synced to Supabase${existingRecord.receiptImagePath ? ' (including private receipt photo)' : ''}.`
+                  ? `Synced to Supabase${existingRecord.receiptImagePath ? ' (with private receipt photo)' : ''}.`
                   : existingRecord?.syncStatus === 'failed'
                     ? `Cloud sync failed: ${existingRecord.syncError ?? 'Please retry when online.'}`
                     : existingRecord?.syncStatus === 'syncing'
                       ? 'Uploading bill to Supabase...'
                       : isSignedIn && user && supabaseConfig.isConfigured
-                        ? `Signed in as ${user.email}. Record will save locally first and sync to Supabase automatically.`
-                        : 'Offline / signed-out mode: record saves safely to SQLite and will sync after signing in.'}
+                        ? `Signed in as ${user.email}. Saves locally first and syncs to Supabase automatically.`
+                        : 'Offline / signed-out mode: saves safely to SQLite and syncs when signed in.'}
             </Text>
           </View>
 
@@ -875,27 +1100,47 @@ function ReviewBillForm({
           ) : null}
         </View>
 
-        <View style={styles.actionsWrap}>
+        {/* Bottom Verification Prompt & Edit / Save Row matching reference */}
+        <View style={styles.verifyPillBox}>
+          <View style={styles.verifyIconBadge}>
+            <MaterialCommunityIcons
+              name="information"
+              size={17}
+              color={Palette.primary}
+            />
+          </View>
+          <Text style={styles.verifyText}>
+            Please verify the details before saving.
+          </Text>
+        </View>
+
+        <View style={styles.bottomButtonRow}>
           <AppButton
-            label={
-              isOcrMode
-                ? 'Confirm & Save Verified Bill'
-                : 'Save to Phone (SQLite)'
-            }
-            icon="content-save-check-outline"
-            variant="success"
+            label={isEditing ? 'Summary' : 'Edit'}
+            icon={isEditing ? 'eye-outline' : 'pencil-outline'}
+            variant="outline"
+            disabled={saving}
+            onPress={() => setIsEditing((prev) => !prev)}
+            style={styles.editBtnFlex}
+          />
+          <AppButton
+            label={saving ? 'Saving...' : 'Save Record'}
+            icon="check"
+            variant="primary"
             loading={saving}
             onPress={() => void handleSavePress()}
+            style={styles.saveBtnFlex}
           />
-          {existingRecord ? (
-            <AppButton
-              label="Delete Record"
-              icon="trash-can-outline"
-              variant="outline"
-              onPress={handleDelete}
-            />
-          ) : null}
         </View>
+
+        {existingRecord ? (
+          <AppButton
+            label="Delete Record"
+            icon="trash-can-outline"
+            variant="outline"
+            onPress={handleDelete}
+          />
+        ) : null}
       </ScrollView>
 
       {displayImageUri ? (
@@ -938,105 +1183,104 @@ export default function ReviewBillScreen() {
   const recordId = typeof params.id === 'string' ? params.id : undefined;
   const draftId = typeof params.draftId === 'string' ? params.draftId : undefined;
   const scanDraft = draftId ? getPendingScanDraft(draftId) : null;
-  const isNewMode = params.mode === 'new' || Boolean(draftId) || !recordId;
+  const isNewManualMode = params.mode === 'new';
 
   const {
     records,
     profile,
-    activeUserId,
     saveRecord,
     retryRecordSync,
-    checkDuplicateRecord,
     removeRecord,
+    checkDuplicateRecord,
   } = useDairy();
 
-  const [loadingRecord, setLoadingRecord] = useState<boolean>(!isNewMode);
+  const [fetchedRecord, setFetchedRecord] = useState<MilkBillRecord | null>(null);
+  const [loadingRecord, setLoadingRecord] = useState(Boolean(recordId));
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [existingRecord, setExistingRecord] = useState<MilkBillRecord | null>(null);
 
   useEffect(() => {
-    if (isNewMode || !recordId) {
-      return;
-    }
+    let active = true;
 
-    let cancelled = false;
-    async function fetchRecord(id: string) {
+    async function load() {
+      if (!recordId) {
+        setLoadingRecord(false);
+        return;
+      }
+
+      const fromContext = records.find((r) => r.id === recordId);
+      if (fromContext) {
+        setFetchedRecord(fromContext);
+        setLoadingRecord(false);
+        return;
+      }
+
       try {
-        const found = await getMilkRecordById(id, activeUserId);
-        if (cancelled) return;
-        if (!found) {
-          setLoadError('This milk bill record could not be found for your account.');
-        } else {
-          setExistingRecord(found);
-          setLoadError(null);
+        const fromDb = await getMilkRecordById(recordId);
+        if (active) {
+          setFetchedRecord(fromDb);
+          if (!fromDb) {
+            setLoadError('This milk bill record could not be found.');
+          }
         }
       } catch (err) {
-        if (!cancelled) {
+        if (active) {
           setLoadError(
-            err instanceof Error ? err.message : 'Unable to load bill details.'
+            err instanceof Error ? err.message : 'Unable to open milk bill.'
           );
         }
       } finally {
-        if (!cancelled) {
+        if (active) {
           setLoadingRecord(false);
         }
       }
     }
 
-    void fetchRecord(recordId);
-    return () => {
-      cancelled = true;
-    };
-  }, [isNewMode, recordId, activeUserId]);
+    void load();
 
-  const liveRecord = !isNewMode && recordId
-    ? (records.find((r) => r.id === recordId) ?? existingRecord)
-    : null;
-  const activeRecord = isNewMode ? null : liveRecord;
+    return () => {
+      active = false;
+    };
+  }, [recordId, records]);
+
+  if (draftId && !scanDraft) {
+    return (
+      <ScreenContainer
+        edges={['top', 'bottom']}
+        header={<AppHeader title="Review Details" showBack />}>
+        <View style={styles.paddedWrap}>
+          <ErrorState
+            title="Scan Session Expired"
+            message="This temporary OCR scan draft is no longer in memory. Please scan the bill again."
+            onRetry={() => router.replace('/scan-bill')}
+          />
+        </View>
+      </ScreenContainer>
+    );
+  }
 
   return (
     <ScreenContainer
       edges={['top', 'bottom']}
-      header={
-        <AppHeader
-          title={
-            activeRecord
-              ? 'Review Bill Details'
-              : scanDraft
-                ? 'Verify Scanned Bill'
-                : 'New Milk Bill'
-          }
-          subtitle={
-            activeRecord?.isDemo
-              ? 'Demo Sample Record'
-              : scanDraft
-                ? 'Check OCR values before saving'
-                : 'Manual Local Entry (SQLite)'
-          }
-          showBack
-        />
-      }>
-      {loadingRecord && !isNewMode ? (
+      header={<AppHeader title="Review Details" showBack />}>
+      {loadingRecord ? (
         <LoadingState message="Loading bill details..." />
-      ) : loadError && !isNewMode ? (
-        <View style={styles.errorWrap}>
-          <ErrorState
-            message={loadError}
-            onRetry={() => router.replace('/(tabs)/history')}
-          />
+      ) : loadError ? (
+        <View style={styles.paddedWrap}>
+          <ErrorState message={loadError} onRetry={() => router.back()} />
         </View>
       ) : (
         <ReviewBillForm
           key={
-            scanDraft
-              ? scanDraft.id
-              : isNewMode
-                ? 'new-bill'
-                : (activeRecord?.updatedAt ?? recordId)
+            fetchedRecord
+              ? `${fetchedRecord.id}-${fetchedRecord.updatedAt}-${fetchedRecord.syncStatus}`
+              : scanDraft
+                ? scanDraft.id
+                : 'new-bill'
           }
-          existingRecord={activeRecord}
+          existingRecord={fetchedRecord}
           scanDraft={scanDraft}
           profile={profile}
+          isNewManualMode={isNewManualMode}
           onSaveRecord={saveRecord}
           onRetrySync={retryRecordSync}
           onCheckDuplicate={checkDuplicateRecord}
@@ -1051,15 +1295,162 @@ const styles = StyleSheet.create({
   flex: {
     flex: 1,
   },
-  errorWrap: {
+  paddedWrap: {
     flex: 1,
     padding: Spacing.lg,
     justifyContent: 'center',
   },
   scrollContent: {
     padding: Spacing.lg,
-    gap: Spacing.lg,
+    gap: Spacing.md,
     paddingBottom: Spacing.xxxl,
+  },
+  successPillBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    backgroundColor: Palette.successTint,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: Palette.successBorder,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 12,
+  },
+  pillIconCircleGreen: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: Palette.success,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  successPillText: {
+    flex: 1,
+    fontSize: 14.5,
+    fontWeight: '700',
+    color: Palette.success,
+  },
+  warningPillBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    backgroundColor: Palette.warningTint,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: Palette.warningBorder,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 12,
+  },
+  warningPillText: {
+    flex: 1,
+    fontSize: 13.5,
+    fontWeight: '600',
+    color: Palette.warning,
+    lineHeight: 19,
+  },
+  infoPillBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    backgroundColor: Palette.primaryTint,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: Palette.primaryTintBorder,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 12,
+  },
+  infoPillText: {
+    flex: 1,
+    fontSize: 13.5,
+    fontWeight: '600',
+    color: Palette.primaryDark,
+    lineHeight: 19,
+  },
+  summarySheetCard: {
+    backgroundColor: Palette.surface,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: Palette.border,
+    paddingVertical: Spacing.sm,
+    paddingHorizontal: Spacing.lg,
+  },
+  summaryGroup: {
+    paddingVertical: Spacing.xs,
+  },
+  summaryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 9,
+    paddingHorizontal: 6,
+    borderRadius: Radii.sm,
+  },
+  summaryRowAttention: {
+    backgroundColor: Palette.warningTint,
+  },
+  summaryRowPressed: {
+    backgroundColor: Palette.surfaceMuted,
+  },
+  summaryLabel: {
+    width: 108,
+    fontSize: 15,
+    fontWeight: '500',
+    color: Palette.textSecondary,
+  },
+  summaryColon: {
+    width: 16,
+    fontSize: 15,
+    fontWeight: '500',
+    color: Palette.textMuted,
+  },
+  summaryValueWrap: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.xs,
+  },
+  summaryValue: {
+    fontSize: 15.5,
+    fontWeight: '600',
+    color: Palette.textPrimary,
+    flexShrink: 1,
+  },
+  summaryValueBold: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: Palette.primaryDark,
+  },
+  summaryValueEmpty: {
+    color: Palette.warning,
+    fontWeight: '700',
+  },
+  rowWarningPill: {
+    backgroundColor: '#FDE68A',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: Radii.pill,
+  },
+  rowWarningText: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    color: Palette.warning,
+  },
+  sheetDivider: {
+    height: 1,
+    backgroundColor: Palette.border,
+    marginVertical: Spacing.xs,
+  },
+  sectionCard: {
+    backgroundColor: Palette.surface,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: Palette.border,
+    padding: Spacing.lg,
+    gap: Spacing.md,
+  },
+  sectionTitle: {
+    ...Typography.sectionTitle,
+    color: Palette.textPrimary,
   },
   imageHeaderRow: {
     flexDirection: 'row',
@@ -1070,10 +1461,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: Palette.primaryTint,
-    paddingHorizontal: Spacing.md,
+    paddingHorizontal: Spacing.sm,
     paddingVertical: 6,
     borderRadius: Radii.pill,
+    backgroundColor: Palette.primaryTint,
   },
   zoomBtnText: {
     ...Typography.caption,
@@ -1082,16 +1473,20 @@ const styles = StyleSheet.create({
   },
   receiptPreview: {
     width: '100%',
-    height: 220,
+    height: 200,
     borderRadius: Radii.md,
     backgroundColor: '#0F172A',
   },
   missingImageBox: {
-    padding: Spacing.lg,
+    height: 120,
     borderRadius: Radii.md,
+    borderWidth: 1,
+    borderColor: Palette.warningBorder,
     backgroundColor: Palette.warningTint,
     alignItems: 'center',
-    gap: Spacing.sm,
+    justifyContent: 'center',
+    padding: Spacing.md,
+    gap: Spacing.xs,
   },
   missingImageText: {
     ...Typography.caption,
@@ -1102,7 +1497,7 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: Palette.border,
     paddingTop: Spacing.sm,
-    gap: Spacing.sm,
+    gap: Spacing.xs,
   },
   rawTextToggle: {
     flexDirection: 'row',
@@ -1122,57 +1517,6 @@ const styles = StyleSheet.create({
     borderRadius: Radii.sm,
     lineHeight: 18,
   },
-  totalBanner: {
-    backgroundColor: Palette.successTint,
-    borderWidth: 1,
-    borderColor: Palette.successBorder,
-    borderRadius: Radii.lg,
-    padding: Spacing.lg,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: Spacing.md,
-    flexWrap: 'wrap',
-  },
-  totalLabel: {
-    ...Typography.caption,
-    color: Palette.success,
-    fontWeight: '700',
-  },
-  totalValue: {
-    ...Typography.heroNumber,
-    fontSize: 26,
-    color: Palette.success,
-    marginTop: 2,
-  },
-  societyBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: Palette.white,
-    borderWidth: 1,
-    borderColor: Palette.successBorder,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 6,
-    borderRadius: Radii.pill,
-  },
-  societyBadgeText: {
-    ...Typography.caption,
-    color: Palette.success,
-    fontWeight: '700',
-  },
-  sectionCard: {
-    backgroundColor: Palette.surface,
-    borderRadius: Radii.lg,
-    borderWidth: 1,
-    borderColor: Palette.border,
-    padding: Spacing.lg,
-    gap: Spacing.md,
-  },
-  sectionTitle: {
-    ...Typography.sectionTitle,
-    color: Palette.textPrimary,
-  },
   rowFields: {
     flexDirection: 'row',
     gap: Spacing.md,
@@ -1180,30 +1524,16 @@ const styles = StyleSheet.create({
   halfField: {
     flex: 1,
   },
-  selectorHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 2,
-  },
   selectorLabel: {
     ...Typography.label,
     color: Palette.textPrimary,
   },
-  selectorHint: {
-    ...Typography.caption,
-    fontSize: 11,
-    color: Palette.warning,
-    fontWeight: '700',
-  },
   chipRow: {
     flexDirection: 'row',
     gap: Spacing.sm,
-    flexWrap: 'wrap',
   },
   choiceChip: {
     flex: 1,
-    minWidth: 92,
     minHeight: TouchTargets.minHeight,
     borderRadius: Radii.md,
     borderWidth: 1.5,
@@ -1211,7 +1541,6 @@ const styles = StyleSheet.create({
     backgroundColor: Palette.surface,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: Spacing.md,
   },
   choiceChipSelected: {
     backgroundColor: Palette.primaryTint,
@@ -1226,10 +1555,10 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   cloudNoticeCard: {
-    backgroundColor: Palette.surface,
+    backgroundColor: Palette.surfaceMuted,
+    borderRadius: 14,
     borderWidth: 1,
     borderColor: Palette.border,
-    borderRadius: Radii.md,
     padding: Spacing.md,
     gap: Spacing.sm,
   },
@@ -1244,29 +1573,61 @@ const styles = StyleSheet.create({
     color: Palette.textSecondary,
     lineHeight: 18,
   },
-  actionsWrap: {
+  verifyPillBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: Spacing.sm,
+    backgroundColor: Palette.surface,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: Palette.border,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 12,
+  },
+  verifyIconBadge: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: Palette.primaryTint,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  verifyText: {
+    flex: 1,
+    fontSize: 13.5,
+    fontWeight: '500',
+    color: Palette.textSecondary,
+  },
+  bottomButtonRow: {
+    flexDirection: 'row',
+    gap: Spacing.md,
+  },
+  editBtnFlex: {
+    flex: 1,
+  },
+  saveBtnFlex: {
+    flex: 1.4,
   },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.96)',
-    padding: Spacing.lg,
-    justifyContent: 'center',
-    gap: Spacing.md,
+    backgroundColor: 'rgba(15, 23, 42, 0.94)',
+    paddingTop: Spacing.xxxl,
+    paddingBottom: Spacing.xl,
+    paddingHorizontal: Spacing.lg,
   },
   modalHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingTop: Spacing.lg,
+    marginBottom: Spacing.md,
   },
   modalTitle: {
-    ...Typography.sectionTitle,
+    ...Typography.title,
     color: Palette.white,
   },
   modalCloseBtn: {
-    width: 44,
-    height: 44,
+    width: TouchTargets.minHeight,
+    height: TouchTargets.minHeight,
     borderRadius: Radii.pill,
     backgroundColor: 'rgba(255, 255, 255, 0.16)',
     alignItems: 'center',

@@ -1,200 +1,423 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import React from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { AppButton } from '@/components/AppButton';
-import { DemoBanner } from '@/components/DemoBanner';
-import { SupabaseAccountCard } from '@/components/SupabaseAccountCard';
-import { CardShadow, MaxContentWidth, Palette, Radii, Spacing, Typography } from '@/constants/theme';
+import { CardShadow, MaxContentWidth, Palette, Radii, Spacing, TouchTargets, Typography } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { useDairy } from '@/context/DairyContext';
 
-interface FeatureItem {
-  icon: React.ComponentProps<typeof MaterialCommunityIcons>['name'];
-  title: string;
-  description: string;
-}
-
-const FEATURES: FeatureItem[] = [
-  {
-    icon: 'receipt-text-check-outline',
-    title: 'Clear Milk Bill Records',
-    description: 'Track daily morning & evening liters, Fat, SNF, Protein, rate, and payment.',
-  },
-  {
-    icon: 'database-lock-outline',
-    title: 'Saved Offline on Your Phone',
-    description: 'All verified records are stored locally in SQLite so they work without internet.',
-  },
-  {
-    icon: 'cloud-lock-outline',
-    title: 'Private Supabase Cloud Account',
-    description: 'Sign in with Google to isolate your milk records and receipt photos by user ID.',
-  },
-];
+const PASTURE_IMAGE = require('../../assets/images/welcome-pasture.jpg');
+const DROP_LOGO_IMAGE = require('../../assets/images/dairy-drop-logo.jpg');
 
 export default function WelcomeScreen() {
   const router = useRouter();
+  const {
+    isRestoring,
+    supabaseConfig,
+    isSignedIn,
+    user,
+    authStatus,
+    statusMessage,
+    errorMessage,
+    signInWithGoogle,
+  } = useAuth();
   const { dashboard } = useDairy();
-  const { isSignedIn } = useAuth();
+
+  const isAuthBusy = authStatus === 'loading';
+  const isBusy = isRestoring || isAuthBusy;
 
   const handleOpenDashboard = () => {
     router.replace('/(tabs)');
   };
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}>
-        <View style={styles.innerContainer}>
-          <View style={styles.heroCard}>
-            <View style={styles.logoCircle}>
-              <MaterialCommunityIcons name="cow" size={44} color={Palette.primary} />
-            </View>
-            <View style={styles.phasePill}>
-              <Text style={styles.phasePillText}>
-                {isSignedIn ? 'Supabase Account Connected' : 'Phase 2 • Supabase Google Sign-In'}
+    <View style={styles.root}>
+      <StatusBar style="dark" />
+      <Image
+        source={PASTURE_IMAGE}
+        style={styles.backgroundImage}
+        contentFit="cover"
+        contentPosition="bottom"
+      />
+      <View pointerEvents="none" style={styles.topSkyWash} />
+
+      <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}>
+          <View style={styles.innerContainer}>
+            {/* Top Brand & Hero Section */}
+            <View style={styles.brandSection}>
+              <View style={[styles.logoShell, CardShadow]}>
+                <Image
+                  source={DROP_LOGO_IMAGE}
+                  style={styles.logoImage}
+                  contentFit="cover"
+                />
+              </View>
+
+              <Text style={styles.appName}>My Dairy</Text>
+              <Text style={styles.subtitle}>
+                Track Your Milk,{'\n'}Know Your Earnings
               </Text>
             </View>
-            <Text style={styles.appName}>My Dairy</Text>
-            <Text style={styles.tagline}>
-              Simple milk society bill tracker & dairy ledger for individual farmers.
-            </Text>
-          </View>
 
-          <SupabaseAccountCard
-            compact
-            onSignedInAction={handleOpenDashboard}
-            signedInActionLabel="Open My Dairy Dashboard"
-          />
+            {/* Auth Feedback / Alerts (shown only when needed) */}
+            <View style={styles.middleSpacer}>
+              {!supabaseConfig.isConfigured ? (
+                <View style={styles.alertCard}>
+                  <MaterialCommunityIcons
+                    name="alert-outline"
+                    size={18}
+                    color={Palette.warning}
+                  />
+                  <Text style={styles.alertText}>
+                    {supabaseConfig.missingReason ?? 'Configure Supabase environment variables to enable Google Sign-In.'}
+                  </Text>
+                </View>
+              ) : null}
 
-          <View style={[styles.featuresCard, CardShadow]}>
-            <Text style={styles.sectionHeading}>How My Dairy Protects Your Data</Text>
-            {FEATURES.map((item) => (
-              <View key={item.title} style={styles.featureRow}>
-                <View style={styles.featureIconBox}>
-                  <MaterialCommunityIcons name={item.icon} size={22} color={Palette.primary} />
+              {errorMessage ? (
+                <View style={[styles.alertCard, styles.errorAlertCard]}>
+                  <MaterialCommunityIcons
+                    name="alert-circle-outline"
+                    size={18}
+                    color={Palette.danger}
+                  />
+                  <Text style={[styles.alertText, { color: Palette.danger }]}>
+                    {errorMessage}
+                  </Text>
                 </View>
-                <View style={styles.featureText}>
-                  <Text style={styles.featureTitle}>{item.title}</Text>
-                  <Text style={styles.featureDescription}>{item.description}</Text>
+              ) : statusMessage ? (
+                <View style={styles.alertCard}>
+                  <MaterialCommunityIcons
+                    name={
+                      authStatus === 'cancelled'
+                        ? 'information-outline'
+                        : 'check-circle-outline'
+                    }
+                    size={18}
+                    color={
+                      authStatus === 'cancelled' ? Palette.warning : Palette.success
+                    }
+                  />
+                  <Text
+                    style={[
+                      styles.alertText,
+                      {
+                        color:
+                          authStatus === 'cancelled'
+                            ? Palette.warning
+                            : Palette.success,
+                      },
+                    ]}>
+                    {statusMessage}
+                  </Text>
                 </View>
+              ) : null}
+            </View>
+
+            {/* Bottom Call-to-Action Section anchored cleanly over pasture */}
+            <View style={styles.bottomSection}>
+              {isRestoring ? (
+                <View style={[styles.googleButton, CardShadow]}>
+                  <ActivityIndicator size="small" color={Palette.primary} />
+                  <Text style={styles.googleButtonText}>Restoring session...</Text>
+                </View>
+              ) : isSignedIn && user ? (
+                <View style={styles.signedInStack}>
+                  <View style={[styles.signedInPill, CardShadow]}>
+                    <MaterialCommunityIcons
+                      name="check-circle"
+                      size={18}
+                      color={Palette.success}
+                    />
+                    <Text style={styles.signedInText} numberOfLines={1}>
+                      Signed in as {user.fullName} ({user.email})
+                    </Text>
+                  </View>
+                  <Pressable
+                    onPress={handleOpenDashboard}
+                    accessibilityRole="button"
+                    accessibilityLabel="Open My Dairy Dashboard"
+                    style={({ pressed }) => [
+                      styles.primaryCta,
+                      CardShadow,
+                      pressed && styles.pressed,
+                    ]}>
+                    <Text style={styles.primaryCtaText}>Open My Dairy</Text>
+                    <MaterialCommunityIcons
+                      name="arrow-right"
+                      size={20}
+                      color={Palette.white}
+                    />
+                  </Pressable>
+                </View>
+              ) : (
+                <Pressable
+                  onPress={() => void signInWithGoogle()}
+                  disabled={isBusy || !supabaseConfig.isConfigured}
+                  accessibilityRole="button"
+                  accessibilityLabel="Continue with Google"
+                  style={({ pressed }) => [
+                    styles.googleButton,
+                    CardShadow,
+                    (isBusy || !supabaseConfig.isConfigured) && styles.disabledBtn,
+                    pressed && styles.pressed,
+                  ]}>
+                  {isAuthBusy ? (
+                    <ActivityIndicator size="small" color={Palette.primary} />
+                  ) : (
+                    <View style={styles.googleBadge}>
+                      <MaterialCommunityIcons
+                        name="google"
+                        size={19}
+                        color="#DB4437"
+                      />
+                    </View>
+                  )}
+                  <Text style={styles.googleButtonText}>
+                    {isAuthBusy ? 'Connecting to Google...' : 'Continue with Google'}
+                  </Text>
+                </Pressable>
+              )}
+
+              <View style={styles.securityRow}>
+                <MaterialCommunityIcons
+                  name="lock"
+                  size={14}
+                  color={Palette.white}
+                />
+                <Text style={styles.securityText}>Secure & Private</Text>
               </View>
-            ))}
+
+              {!isSignedIn ? (
+                <Pressable
+                  onPress={handleOpenDashboard}
+                  accessibilityRole="button"
+                  accessibilityLabel="Explore Demo Mode offline"
+                  style={({ pressed }) => [styles.demoPill, pressed && styles.pressed]}>
+                  <Text style={styles.demoPillText}>
+                    Explore Offline Demo ({dashboard.totalBills} records)
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
           </View>
-
-          <DemoBanner
-            title="Offline Demo Mode Available"
-            message={`${dashboard.totalBills} milk bill records are ready in local SQLite storage. You can always explore Demo Mode without signing in.`}
-          />
-
-          {!isSignedIn ? (
-            <AppButton
-              label="Continue in Demo Mode (Offline)"
-              icon="view-dashboard-outline"
-              variant="secondary"
-              onPress={handleOpenDashboard}
-            />
-          ) : null}
-        </View>
-      </ScrollView>
-    </SafeAreaView>
+        </ScrollView>
+      </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+    backgroundColor: '#DCEBFA',
+  },
+  backgroundImage: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+  },
+  topSkyWash: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: '44%',
+    backgroundColor: 'rgba(240, 247, 255, 0.55)',
+  },
   safeArea: {
     flex: 1,
-    backgroundColor: Palette.background,
   },
   scrollContent: {
     flexGrow: 1,
-    padding: Spacing.lg,
+    paddingHorizontal: Spacing.xl,
+    paddingTop: Spacing.xxxl,
+    paddingBottom: Spacing.xl,
     alignItems: 'center',
-    justifyContent: 'center',
   },
   innerContainer: {
+    flex: 1,
     width: '100%',
     maxWidth: MaxContentWidth,
+    justifyContent: 'space-between',
     gap: Spacing.lg,
   },
-  heroCard: {
-    backgroundColor: Palette.primary,
-    borderRadius: Radii.xl,
-    padding: Spacing.xxl,
+  brandSection: {
     alignItems: 'center',
+    paddingTop: Spacing.md,
     gap: Spacing.sm,
   },
-  logoCircle: {
-    width: 80,
-    height: 80,
-    borderRadius: Radii.pill,
+  logoShell: {
+    width: 96,
+    height: 96,
+    borderRadius: 48,
     backgroundColor: Palette.white,
+    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: Spacing.xs,
+    borderWidth: 2,
+    borderColor: 'rgba(255, 255, 255, 0.9)',
+    marginBottom: 4,
   },
-  phasePill: {
-    backgroundColor: 'rgba(255, 255, 255, 0.18)',
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 4,
-    borderRadius: Radii.pill,
-  },
-  phasePillText: {
-    ...Typography.caption,
-    color: Palette.white,
-    fontWeight: '700',
+  logoImage: {
+    width: 92,
+    height: 92,
   },
   appName: {
-    ...Typography.heroNumber,
-    fontSize: 32,
-    lineHeight: 38,
-    color: Palette.white,
+    fontSize: 34,
+    lineHeight: 40,
+    fontWeight: '800',
+    color: '#0D2B5B',
+    letterSpacing: -0.4,
   },
-  tagline: {
-    ...Typography.body,
-    color: 'rgba(255, 255, 255, 0.92)',
+  subtitle: {
+    fontSize: 18,
+    lineHeight: 25,
+    fontWeight: '600',
+    color: '#1E3A5F',
     textAlign: 'center',
   },
-  featuresCard: {
-    backgroundColor: Palette.surface,
-    borderRadius: Radii.lg,
-    borderWidth: 1,
-    borderColor: Palette.border,
-    padding: Spacing.lg,
-    gap: Spacing.md,
+  middleSpacer: {
+    minHeight: 16,
+    justifyContent: 'center',
+    gap: Spacing.sm,
   },
-  sectionHeading: {
-    ...Typography.sectionTitle,
-    color: Palette.textPrimary,
-  },
-  featureRow: {
+  alertCard: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: Spacing.md,
-  },
-  featureIconBox: {
-    width: 42,
-    height: 42,
+    alignItems: 'center',
+    gap: Spacing.sm,
+    backgroundColor: 'rgba(255, 255, 255, 0.94)',
     borderRadius: Radii.md,
-    backgroundColor: Palette.primaryTint,
+    borderWidth: 1,
+    borderColor: Palette.warningBorder,
+    padding: Spacing.md,
+  },
+  errorAlertCard: {
+    borderColor: Palette.dangerBorder,
+  },
+  alertText: {
+    flex: 1,
+    ...Typography.caption,
+    color: Palette.warning,
+    fontWeight: '600',
+    lineHeight: 18,
+  },
+  bottomSection: {
+    alignItems: 'center',
+    gap: Spacing.md,
+    paddingBottom: Spacing.sm,
+  },
+  googleButton: {
+    width: '100%',
+    minHeight: 54,
+    backgroundColor: Palette.white,
+    borderRadius: Radii.pill,
+    paddingHorizontal: Spacing.xl,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.md,
+    borderWidth: 1,
+    borderColor: 'rgba(15, 23, 42, 0.08)',
+  },
+  googleBadge: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: '#F8FAFC',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  featureText: {
-    flex: 1,
-    gap: 2,
-  },
-  featureTitle: {
-    ...Typography.cardTitle,
+  googleButtonText: {
+    fontSize: 16,
+    fontWeight: '700',
     color: Palette.textPrimary,
   },
-  featureDescription: {
+  signedInStack: {
+    width: '100%',
+    gap: Spacing.sm,
+    alignItems: 'center',
+  },
+  signedInPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(255, 255, 255, 0.94)',
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 8,
+    borderRadius: Radii.pill,
+    maxWidth: '100%',
+  },
+  signedInText: {
     ...Typography.caption,
-    color: Palette.textSecondary,
-    lineHeight: 18,
+    color: Palette.textPrimary,
+    fontWeight: '600',
+    flexShrink: 1,
+  },
+  primaryCta: {
+    width: '100%',
+    minHeight: 54,
+    backgroundColor: Palette.primary,
+    borderRadius: Radii.pill,
+    paddingHorizontal: Spacing.xl,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.sm,
+  },
+  primaryCtaText: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: Palette.white,
+  },
+  securityRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(15, 23, 42, 0.42)',
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: Radii.pill,
+  },
+  securityText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: Palette.white,
+  },
+  demoPill: {
+    minHeight: TouchTargets.minHeight - 8,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: 8,
+    borderRadius: Radii.pill,
+    backgroundColor: 'rgba(255, 255, 255, 0.88)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  demoPillText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: Palette.primaryDark,
+  },
+  disabledBtn: {
+    opacity: 0.6,
+  },
+  pressed: {
+    opacity: 0.86,
   },
 });

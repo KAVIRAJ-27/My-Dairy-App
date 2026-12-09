@@ -13,15 +13,30 @@ import {
 
 import { AppButton } from '@/components/AppButton';
 import { AppHeader } from '@/components/AppHeader';
-import { DemoBanner } from '@/components/DemoBanner';
 import { MilkRecordCard } from '@/components/MilkRecordCard';
 import { ScreenContainer } from '@/components/ScreenContainer';
 import { EmptyState, ErrorState, LoadingState } from '@/components/StateView';
-import { Palette, Radii, Spacing, TouchTargets, Typography } from '@/constants/theme';
+import {
+  CardShadow,
+  Palette,
+  Radii,
+  Spacing,
+  TouchTargets,
+  Typography,
+} from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { useDairy } from '@/context/DairyContext';
+import {
+  formatCurrency,
+  formatLiters,
+  formatMonthYearLabel,
+  formatShortDate,
+} from '@/services/analytics';
 import type { HistoryFilter, MilkBillRecord } from '@/types/dairy';
 
+type GranularityTab = 'Daily' | 'Monthly' | 'Yearly';
+
+const GRANULARITY_TABS: GranularityTab[] = ['Daily', 'Monthly', 'Yearly'];
 const FILTERS: HistoryFilter[] = [
   'All',
   'Scanned',
@@ -46,13 +61,80 @@ export default function HistoryScreen() {
     syncNow,
   } = useDairy();
 
+  const [granularity, setGranularity] = useState<GranularityTab>('Daily');
+  const [periodCursorByTab, setPeriodCursorByTab] = useState<Record<GranularityTab, number>>({
+    Daily: 0,
+    Monthly: 0,
+    Yearly: 0,
+  });
+  const [showAllDates, setShowAllDates] = useState(false);
+  const [showFilterBar, setShowFilterBar] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeFilter, setActiveFilter] = useState<HistoryFilter>('All');
   const [refreshing, setRefreshing] = useState(false);
 
+  // Ordered newest-first unique period keys for Daily, Monthly, Yearly tabs
+  const periodKeys = useMemo(() => {
+    const seen = new Set<string>();
+    const list: string[] = [];
+    const sorted = [...records].sort((a, b) =>
+      b.collectionDate.localeCompare(a.collectionDate)
+    );
+    for (const r of sorted) {
+      const key =
+        granularity === 'Daily'
+          ? r.collectionDate
+          : granularity === 'Monthly'
+            ? r.collectionDate.slice(0, 7)
+            : r.collectionDate.slice(0, 4);
+      if (!seen.has(key)) {
+        seen.add(key);
+        list.push(key);
+      }
+    }
+    return list;
+  }, [records, granularity]);
+
+  const currentIndex = Math.min(
+    periodCursorByTab[granularity] ?? 0,
+    Math.max(periodKeys.length - 1, 0)
+  );
+  const activePeriodKey = periodKeys[currentIndex] ?? null;
+
+  const activePeriodLabel = useMemo(() => {
+    if (showAllDates || !activePeriodKey) {
+      return 'All Dates';
+    }
+    if (granularity === 'Daily') {
+      return formatShortDate(activePeriodKey);
+    }
+    if (granularity === 'Monthly') {
+      return formatMonthYearLabel(activePeriodKey);
+    }
+    return activePeriodKey;
+  }, [showAllDates, activePeriodKey, granularity]);
+
   const filteredRecords = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return records.filter((record) => {
+      if (!showAllDates && activePeriodKey) {
+        if (granularity === 'Daily' && record.collectionDate !== activePeriodKey) {
+          return false;
+        }
+        if (
+          granularity === 'Monthly' &&
+          !record.collectionDate.startsWith(activePeriodKey)
+        ) {
+          return false;
+        }
+        if (
+          granularity === 'Yearly' &&
+          !record.collectionDate.startsWith(activePeriodKey)
+        ) {
+          return false;
+        }
+      }
+
       if (activeFilter === 'Morning' && record.shift !== 'Morning') return false;
       if (activeFilter === 'Evening' && record.shift !== 'Evening') return false;
       if (
@@ -83,10 +165,42 @@ export default function HistoryScreen() {
         record.billNumber.toLowerCase().includes(q) ||
         record.societyName.toLowerCase().includes(q) ||
         record.collectionDate.toLowerCase().includes(q) ||
-        record.milkType.toLowerCase().includes(q)
+        record.milkType.toLowerCase().includes(q) ||
+        record.farmerName.toLowerCase().includes(q)
       );
     });
-  }, [records, searchQuery, activeFilter]);
+  }, [records, showAllDates, activePeriodKey, granularity, activeFilter, searchQuery]);
+
+  const periodTotals = useMemo(() => {
+    let totalLiters = 0;
+    let totalEarnings = 0;
+    for (const r of filteredRecords) {
+      totalLiters += r.quantityLiters;
+      totalEarnings += r.totalAmount;
+    }
+    return { totalLiters, totalEarnings };
+  }, [filteredRecords]);
+
+  // "Previous" button moves backward in time (higher index in newest-first array)
+  const canGoOlder = !showAllDates && currentIndex < periodKeys.length - 1;
+  // "Next" button moves forward in time (lower index in newest-first array)
+  const canGoNewer = !showAllDates && currentIndex > 0;
+
+  const handleStepOlder = () => {
+    if (!canGoOlder) return;
+    setPeriodCursorByTab((prev) => ({
+      ...prev,
+      [granularity]: currentIndex + 1,
+    }));
+  };
+
+  const handleStepNewer = () => {
+    if (!canGoNewer) return;
+    setPeriodCursorByTab((prev) => ({
+      ...prev,
+      [granularity]: currentIndex - 1,
+    }));
+  };
 
   const handleRefresh = async () => {
     setRefreshing(true);
@@ -101,33 +215,45 @@ export default function HistoryScreen() {
     router.push({ pathname: '/review-bill', params: { id: record.id } });
   };
 
-  const hasFiltersActive = activeFilter !== 'All' || searchQuery.trim().length > 0;
+  const hasFiltersActive =
+    activeFilter !== 'All' || searchQuery.trim().length > 0 || showAllDates;
 
   return (
     <ScreenContainer
       header={
         <AppHeader
-          title="Milk History"
-          subtitle={`${records.length} bill record(s) on phone`}
+          title="My Milk Records"
           rightElement={
             <View style={styles.headerActions}>
               <Pressable
-                onPress={() => router.push('/scan-bill')}
+                onPress={() => setShowFilterBar((prev) => !prev)}
                 accessibilityRole="button"
-                accessibilityLabel="Scan new milk bill"
-                style={({ pressed }) => [styles.addButton, pressed && styles.pressed]}>
-                <MaterialCommunityIcons name="camera-outline" size={18} color={Palette.white} />
-                <Text style={styles.addButtonText}>Scan</Text>
+                accessibilityLabel="Toggle search and filters"
+                style={({ pressed }) => [
+                  styles.iconCircleBtn,
+                  showFilterBar && styles.iconCircleBtnActive,
+                  pressed && styles.pressed,
+                ]}>
+                <MaterialCommunityIcons
+                  name="filter-variant"
+                  size={20}
+                  color={Palette.white}
+                />
               </Pressable>
               <Pressable
-                onPress={() =>
-                  router.push({ pathname: '/review-bill', params: { mode: 'new' } })
-                }
+                onPress={() => setShowAllDates((prev) => !prev)}
                 accessibilityRole="button"
-                accessibilityLabel="Add new milk bill manually"
-                style={({ pressed }) => [styles.addButton, pressed && styles.pressed]}>
-                <MaterialCommunityIcons name="plus" size={18} color={Palette.white} />
-                <Text style={styles.addButtonText}>Add</Text>
+                accessibilityLabel={showAllDates ? 'Filter by date' : 'Show all dates'}
+                style={({ pressed }) => [
+                  styles.iconCircleBtn,
+                  showAllDates && styles.iconCircleBtnActive,
+                  pressed && styles.pressed,
+                ]}>
+                <MaterialCommunityIcons
+                  name="calendar-month-outline"
+                  size={20}
+                  color={Palette.white}
+                />
               </Pressable>
             </View>
           }
@@ -141,58 +267,30 @@ export default function HistoryScreen() {
         </View>
       ) : (
         <View style={styles.container}>
-          <View style={styles.controlsArea}>
-            <View style={styles.searchBox}>
-              <MaterialCommunityIcons
-                name="magnify"
-                size={20}
-                color={Palette.textMuted}
-              />
-              <TextInput
-                value={searchQuery}
-                onChangeText={setSearchQuery}
-                placeholder="Search bill no, date, or milk type"
-                placeholderTextColor={Palette.textMuted}
-                style={styles.searchInput}
-                returnKeyType="search"
-              />
-              {searchQuery.length > 0 ? (
+          {/* Daily / Monthly / Yearly Segmented Tabs matching reference */}
+          <View style={styles.segmentedBar}>
+            {GRANULARITY_TABS.map((tab) => {
+              const active = granularity === tab;
+              return (
                 <Pressable
-                  onPress={() => setSearchQuery('')}
+                  key={tab}
+                  onPress={() => {
+                    setGranularity(tab);
+                    setShowAllDates(false);
+                  }}
                   accessibilityRole="button"
-                  accessibilityLabel="Clear search">
-                  <MaterialCommunityIcons
-                    name="close-circle"
-                    size={18}
-                    color={Palette.textMuted}
-                  />
-                </Pressable>
-              ) : null}
-            </View>
-
-            <View style={styles.filterRow}>
-              {FILTERS.map((filter) => {
-                const selected = activeFilter === filter;
-                return (
-                  <Pressable
-                    key={filter}
-                    onPress={() => setActiveFilter(filter)}
-                    accessibilityRole="button"
+                  style={styles.segmentTab}>
+                  <Text
                     style={[
-                      styles.filterChip,
-                      selected && styles.filterChipSelected,
+                      styles.segmentTabText,
+                      active && styles.segmentTabTextActive,
                     ]}>
-                    <Text
-                      style={[
-                        styles.filterChipText,
-                        selected && styles.filterChipTextSelected,
-                      ]}>
-                      {filter}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
+                    {tab}
+                  </Text>
+                  {active ? <View style={styles.segmentIndicator} /> : null}
+                </Pressable>
+              );
+            })}
           </View>
 
           <FlatList
@@ -210,11 +308,120 @@ export default function HistoryScreen() {
             }
             ListHeaderComponent={
               <View style={styles.listHeaderWrap}>
+                {/* Date Navigator Card */}
+                {records.length > 0 ? (
+                  <View style={[styles.dateNavigatorCard, CardShadow]}>
+                    <Pressable
+                      onPress={handleStepOlder}
+                      disabled={!canGoOlder}
+                      accessibilityRole="button"
+                      accessibilityLabel="Previous period"
+                      hitSlop={10}
+                      style={[
+                        styles.navArrowBtn,
+                        !canGoOlder && styles.navArrowDisabled,
+                      ]}>
+                      <MaterialCommunityIcons
+                        name="chevron-left"
+                        size={24}
+                        color={canGoOlder ? Palette.primary : Palette.borderStrong}
+                      />
+                    </Pressable>
+
+                    <Pressable
+                      onPress={() => setShowAllDates((prev) => !prev)}
+                      accessibilityRole="button"
+                      style={styles.dateCenterBtn}>
+                      <Text style={styles.dateCenterText}>{activePeriodLabel}</Text>
+                      {showAllDates ? (
+                        <Text style={styles.dateSubHint}>Showing all {records.length} bills</Text>
+                      ) : periodKeys.length > 1 ? (
+                        <Text style={styles.dateSubHint}>Tap date to show all</Text>
+                      ) : null}
+                    </Pressable>
+
+                    <Pressable
+                      onPress={handleStepNewer}
+                      disabled={!canGoNewer}
+                      accessibilityRole="button"
+                      accessibilityLabel="Next period"
+                      hitSlop={10}
+                      style={[
+                        styles.navArrowBtn,
+                        !canGoNewer && styles.navArrowDisabled,
+                      ]}>
+                      <MaterialCommunityIcons
+                        name="chevron-right"
+                        size={24}
+                        color={canGoNewer ? Palette.primary : Palette.borderStrong}
+                      />
+                    </Pressable>
+                  </View>
+                ) : null}
+
+                {/* Collapsible Search & Status Filter Bar */}
+                {showFilterBar ? (
+                  <View style={[styles.filterDrawer, CardShadow]}>
+                    <View style={styles.searchBox}>
+                      <MaterialCommunityIcons
+                        name="magnify"
+                        size={20}
+                        color={Palette.textMuted}
+                      />
+                      <TextInput
+                        value={searchQuery}
+                        onChangeText={setSearchQuery}
+                        placeholder="Search bill no, farmer, date, milk type"
+                        placeholderTextColor={Palette.textMuted}
+                        style={styles.searchInput}
+                        returnKeyType="search"
+                      />
+                      {searchQuery.length > 0 ? (
+                        <Pressable
+                          onPress={() => setSearchQuery('')}
+                          accessibilityRole="button"
+                          accessibilityLabel="Clear search">
+                          <MaterialCommunityIcons
+                            name="close-circle"
+                            size={18}
+                            color={Palette.textMuted}
+                          />
+                        </Pressable>
+                      ) : null}
+                    </View>
+
+                    <View style={styles.filterRow}>
+                      {FILTERS.map((filter) => {
+                        const selected = activeFilter === filter;
+                        return (
+                          <Pressable
+                            key={filter}
+                            onPress={() => setActiveFilter(filter)}
+                            accessibilityRole="button"
+                            style={[
+                              styles.filterChip,
+                              selected && styles.filterChipSelected,
+                            ]}>
+                            <Text
+                              style={[
+                                styles.filterChipText,
+                                selected && styles.filterChipTextSelected,
+                              ]}>
+                              {filter}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  </View>
+                ) : null}
+
+                {/* Sync Pending / Failed Banner */}
                 {isSignedIn &&
                 (dashboard.pendingSyncCount > 0 ||
                   dashboard.failedSyncCount > 0 ||
                   cloudSync.lastError) ? (
-                  <View style={styles.syncHeaderCard}>
+                  <View style={[styles.syncHeaderCard, CardShadow]}>
                     <View style={styles.syncHeaderTextWrap}>
                       <Text style={styles.syncHeaderTitle}>
                         {dashboard.failedSyncCount > 0
@@ -243,13 +450,6 @@ export default function HistoryScreen() {
                     />
                   </View>
                 ) : null}
-
-                {records.some((r) => r.isDemo) && filteredRecords.length > 0 ? (
-                  <DemoBanner
-                    title="Demo & Local Records"
-                    message="Tap any bill card to review or edit details. Demo samples are labeled DEMO."
-                  />
-                ) : null}
               </View>
             }
             ListEmptyComponent={
@@ -257,11 +457,9 @@ export default function HistoryScreen() {
                 <EmptyState
                   icon="history"
                   title="No Milk History Yet"
-                  message="Start by adding a manual bill entry or restore the sample demo bills to inspect your history."
-                  actionLabel="Add Manual Bill"
-                  onAction={() =>
-                    router.push({ pathname: '/review-bill', params: { mode: 'new' } })
-                  }
+                  message="Scan a milk society bill or enter details manually to build your dairy history."
+                  actionLabel="Scan Milk Bill"
+                  onAction={() => router.push('/scan-bill')}
                   secondaryLabel="Restore Demo Data"
                   onSecondaryAction={() => void restoreDemoData()}
                 />
@@ -269,18 +467,73 @@ export default function HistoryScreen() {
                 <EmptyState
                   icon="filter-remove-outline"
                   title="No Matching Bills"
-                  message="No milk records matched your current search or filter."
-                  actionLabel={hasFiltersActive ? 'Clear Filters' : 'Add Manual Bill'}
+                  message="No milk records matched the selected date or filter."
+                  actionLabel={hasFiltersActive ? 'Show All Records' : 'Add Manual Bill'}
                   onAction={() => {
                     if (hasFiltersActive) {
                       setSearchQuery('');
                       setActiveFilter('All');
+                      setShowAllDates(true);
                     } else {
                       router.push({ pathname: '/review-bill', params: { mode: 'new' } });
                     }
                   }}
                 />
               )
+            }
+            ListFooterComponent={
+              records.length > 0 ? (
+                <View style={styles.footerBlock}>
+                  {/* Period Total Milk & Total Earnings Dual Cards matching reference */}
+                  <View style={styles.totalsRow}>
+                    <View style={[styles.totalBoxGreen, CardShadow]}>
+                      <View style={styles.totalIconCircle}>
+                        <MaterialCommunityIcons
+                          name="pail-outline"
+                          size={22}
+                          color={Palette.success}
+                        />
+                      </View>
+                      <View style={styles.totalTextCol}>
+                        <Text style={styles.totalBoxLabel}>Total Milk</Text>
+                        <Text
+                          style={styles.totalBoxValueDark}
+                          numberOfLines={1}
+                          adjustsFontSizeToFit>
+                          {formatLiters(periodTotals.totalLiters)}
+                        </Text>
+                      </View>
+                    </View>
+
+                    <View style={[styles.totalBoxGreen, CardShadow]}>
+                      <View style={styles.totalIconCircle}>
+                        <Text style={styles.totalRupeeSymbol}>
+                          {profile.currencySymbol}
+                        </Text>
+                      </View>
+                      <View style={styles.totalTextCol}>
+                        <Text style={styles.totalBoxLabel}>Total Earnings</Text>
+                        <Text
+                          style={styles.totalBoxValueGreen}
+                          numberOfLines={1}
+                          adjustsFontSizeToFit>
+                          {formatCurrency(
+                            periodTotals.totalEarnings,
+                            profile.currencySymbol
+                          )}
+                        </Text>
+                      </View>
+                    </View>
+                  </View>
+
+                  <AppButton
+                    label="Download as CSV"
+                    icon="tray-arrow-down"
+                    variant="outline"
+                    onPress={() => router.push('/export-records')}
+                  />
+                </View>
+              ) : undefined
             }
             renderItem={({ item }) => (
               <MilkRecordCard
@@ -310,30 +563,103 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.xs,
   },
-  addButton: {
-    flexDirection: 'row',
+  iconCircleBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
     alignItems: 'center',
-    gap: 4,
-    backgroundColor: 'rgba(255, 255, 255, 0.18)',
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 8,
-    borderRadius: Radii.pill,
+    justifyContent: 'center',
   },
-  addButtonText: {
-    ...Typography.label,
-    color: Palette.white,
-    fontWeight: '700',
+  iconCircleBtnActive: {
+    backgroundColor: 'rgba(255, 255, 255, 0.34)',
   },
-  controlsArea: {
+  segmentedBar: {
+    flexDirection: 'row',
     backgroundColor: Palette.surface,
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: Spacing.md,
     borderBottomWidth: 1,
     borderBottomColor: Palette.border,
+  },
+  segmentTab: {
+    flex: 1,
+    height: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  segmentTabText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: Palette.textSecondary,
+  },
+  segmentTabTextActive: {
+    color: Palette.primary,
+    fontWeight: '700',
+  },
+  segmentIndicator: {
+    position: 'absolute',
+    bottom: 0,
+    left: '16%',
+    right: '16%',
+    height: 3,
+    borderTopLeftRadius: 3,
+    borderTopRightRadius: 3,
+    backgroundColor: Palette.primary,
+  },
+  listContent: {
+    padding: Spacing.lg,
+    gap: Spacing.md,
+    paddingBottom: Spacing.xxxl,
+  },
+  listHeaderWrap: {
+    gap: Spacing.sm,
+  },
+  dateNavigatorCard: {
+    backgroundColor: Palette.surface,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: Palette.border,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  navArrowBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  navArrowDisabled: {
+    opacity: 0.45,
+  },
+  dateCenterBtn: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dateCenterText: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: Palette.textPrimary,
+  },
+  dateSubHint: {
+    fontSize: 11,
+    color: Palette.textMuted,
+    fontWeight: '500',
+  },
+  filterDrawer: {
+    backgroundColor: Palette.surface,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: Palette.border,
+    padding: Spacing.md,
     gap: Spacing.sm,
   },
   searchBox: {
-    minHeight: TouchTargets.minHeight,
+    minHeight: TouchTargets.minHeight - 4,
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
@@ -346,50 +672,40 @@ const styles = StyleSheet.create({
   searchInput: {
     flex: 1,
     ...Typography.body,
+    fontSize: 14,
     color: Palette.textPrimary,
-    paddingVertical: Spacing.sm,
+    paddingVertical: 6,
   },
   filterRow: {
     flexDirection: 'row',
-    gap: Spacing.sm,
+    gap: 6,
     flexWrap: 'wrap',
   },
   filterChip: {
-    minHeight: 38,
-    paddingHorizontal: Spacing.md,
+    paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: Radii.pill,
     borderWidth: 1,
     borderColor: Palette.borderStrong,
     backgroundColor: Palette.surface,
-    justifyContent: 'center',
-    alignItems: 'center',
   },
   filterChipSelected: {
     backgroundColor: Palette.primary,
     borderColor: Palette.primary,
   },
   filterChipText: {
-    ...Typography.label,
+    fontSize: 12.5,
+    fontWeight: '600',
     color: Palette.textSecondary,
   },
   filterChipTextSelected: {
     color: Palette.white,
   },
-  listContent: {
-    padding: Spacing.lg,
-    gap: Spacing.md,
-    paddingBottom: Spacing.xxxl,
-  },
-  listHeaderWrap: {
-    gap: Spacing.sm,
-    marginBottom: Spacing.xs,
-  },
   syncHeaderCard: {
     backgroundColor: Palette.surface,
     borderWidth: 1,
     borderColor: Palette.border,
-    borderRadius: Radii.md,
+    borderRadius: 14,
     padding: Spacing.md,
     gap: Spacing.sm,
   },
@@ -406,7 +722,59 @@ const styles = StyleSheet.create({
     color: Palette.textSecondary,
     lineHeight: 18,
   },
+  footerBlock: {
+    marginTop: Spacing.sm,
+    gap: Spacing.md,
+  },
+  totalsRow: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
+  },
+  totalBoxGreen: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    backgroundColor: '#E5F6EC',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#C5EBD3',
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 14,
+  },
+  totalIconCircle: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(29, 138, 78, 0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  totalRupeeSymbol: {
+    fontSize: 19,
+    fontWeight: '800',
+    color: Palette.success,
+  },
+  totalTextCol: {
+    flex: 1,
+    gap: 2,
+  },
+  totalBoxLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: Palette.textSecondary,
+  },
+  totalBoxValueDark: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: Palette.textPrimary,
+  },
+  totalBoxValueGreen: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: Palette.success,
+  },
   pressed: {
-    opacity: 0.75,
+    opacity: 0.78,
   },
 });

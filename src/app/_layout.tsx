@@ -25,6 +25,7 @@ export default function RootLayout() {
             <Stack.Screen name="(tabs)" />
             <Stack.Screen name="scan-bill" />
             <Stack.Screen name="review-bill" />
+            <Stack.Screen name="export-records" />
             <Stack.Screen name="auth/callback" />
           </Stack>
         </AuthProvider>

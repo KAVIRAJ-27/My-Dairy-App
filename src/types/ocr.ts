@@ -19,6 +19,7 @@ export interface OcrBillExtraction {
   fatPercent: ExtractedField<number>;
   snfPercent: ExtractedField<number>;
   proteinPercent: ExtractedField<number>;
+  waterStatus?: ExtractedField<string>;
   ratePerLiter: ExtractedField<number>;
   totalAmount: ExtractedField<number>;
   rawText: string;
@@ -38,6 +39,7 @@ export type OcrFieldKey =
   | 'fatPercent'
   | 'snfPercent'
   | 'proteinPercent'
+  | 'waterStatus'
   | 'ratePerLiter'
   | 'totalAmount';
 

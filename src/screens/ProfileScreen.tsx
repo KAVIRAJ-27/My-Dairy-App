@@ -1,8 +1,10 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import React, { useState } from 'react';
 import {
   Alert,
+  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -11,15 +13,23 @@ import {
 } from 'react-native';
 
 import { AppButton } from '@/components/AppButton';
-import { AppHeader } from '@/components/AppHeader';
-import { DemoBanner } from '@/components/DemoBanner';
 import { FormField } from '@/components/FormField';
 import { ScreenContainer } from '@/components/ScreenContainer';
 import { ErrorState, LoadingState } from '@/components/StateView';
 import { SupabaseAccountCard } from '@/components/SupabaseAccountCard';
-import { CardShadow, Palette, Radii, Spacing, TouchTargets, Typography } from '@/constants/theme';
+import {
+  CardShadow,
+  Palette,
+  Radii,
+  Spacing,
+  TouchTargets,
+  Typography,
+} from '@/constants/theme';
+import { useAuth } from '@/context/AuthContext';
 import { useDairy } from '@/context/DairyContext';
 import type { FarmerProfile, MilkType } from '@/types/dairy';
+
+const PASTURE_THUMB = require('../../assets/images/welcome-pasture.jpg');
 
 interface ProfileFormProps {
   profile: FarmerProfile;
@@ -61,7 +71,7 @@ function ProfileForm({ profile, onSaveProfile }: ProfileFormProps) {
         phone,
         preferredMilkType,
       });
-      Alert.alert('Profile Saved', 'Your farmer profile was updated in SQLite.');
+      Alert.alert('Profile Saved', 'Your farmer details were updated in SQLite.');
     } catch (err) {
       Alert.alert(
         'Update Failed',
@@ -73,19 +83,7 @@ function ProfileForm({ profile, onSaveProfile }: ProfileFormProps) {
   };
 
   return (
-    <View style={[styles.sectionCard, CardShadow]}>
-      <View style={styles.profileHeaderRow}>
-        <View style={styles.avatarCircle}>
-          <MaterialCommunityIcons name="account" size={30} color={Palette.primary} />
-        </View>
-        <View style={styles.profileHeaderText}>
-          <Text style={styles.profileName}>{profile.farmerName}</Text>
-          <Text style={styles.profileMeta}>
-            {profile.societyName} • {profile.farmerCode}
-          </Text>
-        </View>
-      </View>
-
+    <View style={styles.formStack}>
       <FormField
         label="Farmer Name"
         value={farmerName}
@@ -98,7 +96,7 @@ function ProfileForm({ profile, onSaveProfile }: ProfileFormProps) {
             label="Farmer Code"
             value={farmerCode}
             onChangeText={setFarmerCode}
-            placeholder="FM-1042"
+            placeholder="F1025"
           />
         </View>
         <View style={styles.halfField}>
@@ -161,23 +159,34 @@ function ProfileForm({ profile, onSaveProfile }: ProfileFormProps) {
   );
 }
 
+type ActiveSheet = null | 'account' | 'about' | 'help';
+
 export default function ProfileScreen() {
   const router = useRouter();
+  const { isSignedIn, user, signOut, signInWithGoogle, authStatus, supabaseConfig } = useAuth();
   const {
     profile,
     dashboard,
+    cloudSync,
     isLoading,
     error,
     refreshData,
     saveProfile,
     clearRecords,
     restoreDemoData,
+    syncNow,
   } = useDairy();
+
+  const [activeSheet, setActiveSheet] = useState<ActiveSheet>(null);
+
+  const displayName = user?.fullName || profile.farmerName;
+  const displayEmail = user?.email || (profile.isDemoProfile ? 'Offline Demo Mode' : 'Not signed in');
+  const pendingOrFailed = dashboard.pendingSyncCount + dashboard.failedSyncCount;
 
   const handleClearRecords = () => {
     Alert.alert(
       'Clear All Milk Records?',
-      'This deletes all demo and local milk bills from SQLite on this device. You can restore demo bills anytime.',
+      'This deletes all demo and local milk bills from SQLite on this device. Your cloud records on Supabase are untouched.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -196,13 +205,52 @@ export default function ProfileScreen() {
     Alert.alert('Demo Data Restored', 'Sample demo milk bills are ready in SQLite.');
   };
 
+  const handleLogoutPress = () => {
+    if (!isSignedIn) {
+      Alert.alert(
+        'Return to Welcome Screen?',
+        'Your local SQLite milk records remain safely stored on your phone.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Go to Welcome',
+            onPress: () => router.replace('/'),
+          },
+        ]
+      );
+      return;
+    }
+
+    Alert.alert(
+      'Log Out of My Dairy?',
+      'Your local SQLite milk bills stay safe on this phone. Logging out signs you out of Google / Supabase on this device.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Logout',
+          style: 'destructive',
+          onPress: async () => {
+            await signOut();
+            router.replace('/');
+          },
+        },
+      ]
+    );
+  };
+
   return (
     <ScreenContainer
       header={
-        <AppHeader
-          title="Profile & Settings"
-          subtitle="Farmer Details & Local Storage"
-        />
+        <View style={styles.whiteHeader}>
+          <View style={styles.headerTitleGroup}>
+            <MaterialCommunityIcons
+              name="cog-outline"
+              size={22}
+              color={Palette.primary}
+            />
+            <Text style={styles.headerTitle}>Profile & Settings</Text>
+          </View>
+        </View>
       }>
       {isLoading ? (
         <LoadingState message="Loading profile..." />
@@ -213,65 +261,436 @@ export default function ProfileScreen() {
       ) : (
         <ScrollView
           contentContainerStyle={styles.scrollContent}
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled">
-          {profile.isDemoProfile ? (
-            <DemoBanner
-              title="Demo Farmer Profile"
-              message="These details are sample defaults. Edit and save below to store your real farmer and society information locally."
-            />
-          ) : null}
+          showsVerticalScrollIndicator={false}>
+          {/* Hero Farmer / Google Account Card matching reference */}
+          <View style={[styles.profileHeroCard, CardShadow]}>
+            <View style={styles.cardTopAccent} />
+            <View style={styles.profileRow}>
+              <View style={styles.avatarRing}>
+                {user?.avatarUrl ? (
+                  <Image
+                    source={{ uri: user.avatarUrl }}
+                    style={styles.avatarImage}
+                    contentFit="cover"
+                  />
+                ) : (
+                  <View style={styles.avatarFallback}>
+                    <MaterialCommunityIcons
+                      name="account"
+                      size={34}
+                      color={Palette.primary}
+                    />
+                  </View>
+                )}
+              </View>
 
-          <ProfileForm
-            key={profile.updatedAt}
-            profile={profile}
-            onSaveProfile={saveProfile}
-          />
+              <View style={styles.profileTextCol}>
+                <Text style={styles.farmerName} numberOfLines={1}>
+                  {displayName}
+                </Text>
+                <View style={styles.googleRow}>
+                  <MaterialCommunityIcons
+                    name={isSignedIn ? 'google' : 'account-outline'}
+                    size={15}
+                    color={isSignedIn ? '#DB4437' : Palette.textMuted}
+                  />
+                  <Text style={styles.farmerEmail} numberOfLines={1}>
+                    {displayEmail}
+                  </Text>
+                </View>
+                <Text style={styles.farmerMeta} numberOfLines={1}>
+                  {profile.societyName} • {profile.farmerCode}
+                </Text>
+              </View>
 
-          <SupabaseAccountCard />
-
-          <View style={[styles.sectionCard, CardShadow]}>
-            <View style={styles.statusHeader}>
-              <MaterialCommunityIcons
-                name="database-check-outline"
-                size={22}
-                color={Palette.success}
-              />
-              <Text style={styles.sectionTitle}>Local SQLite Storage</Text>
+              <Pressable
+                onPress={() => setActiveSheet('account')}
+                accessibilityRole="button"
+                accessibilityLabel="Edit farmer profile and cloud settings"
+                style={({ pressed }) => [styles.editChipBtn, pressed && styles.pressed]}>
+                <MaterialCommunityIcons
+                  name="pencil-outline"
+                  size={16}
+                  color={Palette.primary}
+                />
+              </Pressable>
             </View>
-            <Text style={styles.helperText}>
-              Currently storing {dashboard.totalBills} bill record(s) locally (
-              {dashboard.demoCount} demo sample, {dashboard.localSavedCount} custom).
-            </Text>
-            <View style={styles.storageButtons}>
-              <AppButton
-                label="Restore Sample Demo Bills"
-                icon="restore"
-                variant="secondary"
-                onPress={() => void handleRestoreDemo()}
-              />
-              <AppButton
-                label="Clear All Milk Records"
-                icon="delete-sweep-outline"
-                variant="outline"
-                onPress={handleClearRecords}
-              />
-            </View>
+
+            {/* Quick Cloud / Sign-in bar inside hero card */}
+            {isSignedIn ? (
+              <View style={styles.cloudBar}>
+                <View style={styles.cloudBarLeft}>
+                  <MaterialCommunityIcons
+                    name={
+                      dashboard.failedSyncCount > 0
+                        ? 'cloud-alert-outline'
+                        : pendingOrFailed > 0
+                          ? 'cloud-upload-outline'
+                          : 'cloud-check-outline'
+                    }
+                    size={16}
+                    color={
+                      dashboard.failedSyncCount > 0
+                        ? Palette.danger
+                        : Palette.success
+                    }
+                  />
+                  <Text style={styles.cloudBarText}>
+                    {cloudSync.isSyncing
+                      ? 'Syncing with Supabase...'
+                      : dashboard.failedSyncCount > 0
+                        ? `${dashboard.failedSyncCount} bill(s) need sync retry`
+                        : pendingOrFailed > 0
+                          ? `${pendingOrFailed} bill(s) waiting to sync`
+                          : `${dashboard.syncedCount} bill(s) synced to cloud`}
+                  </Text>
+                </View>
+                <Pressable
+                  onPress={() => void syncNow()}
+                  disabled={cloudSync.isSyncing}
+                  accessibilityRole="button">
+                  <Text style={styles.cloudBarAction}>
+                    {cloudSync.isSyncing ? 'Wait...' : 'Sync Now'}
+                  </Text>
+                </Pressable>
+              </View>
+            ) : (
+              <Pressable
+                onPress={() => void signInWithGoogle()}
+                disabled={authStatus === 'loading' || !supabaseConfig.isConfigured}
+                accessibilityRole="button"
+                style={({ pressed }) => [styles.connectGoogleStrip, pressed && styles.pressed]}>
+                <MaterialCommunityIcons name="google" size={16} color="#DB4437" />
+                <Text style={styles.connectGoogleText}>
+                  {authStatus === 'loading'
+                    ? 'Connecting to Google...'
+                    : 'Sign in with Google to back up bills'}
+                </Text>
+                <MaterialCommunityIcons
+                  name="chevron-right"
+                  size={18}
+                  color={Palette.primary}
+                />
+              </Pressable>
+            )}
           </View>
 
-          <AppButton
-            label="Back to Welcome Screen"
-            icon="logout-variant"
-            variant="outline"
-            onPress={() => router.replace('/')}
-          />
+          {/* Settings Navigation Card matching reference */}
+          <View style={[styles.menuCard, CardShadow]}>
+            <Pressable
+              onPress={() => router.push('/(tabs)/history')}
+              accessibilityRole="button"
+              style={({ pressed }) => [styles.menuRow, pressed && styles.menuRowPressed]}>
+              <View style={[styles.menuIconWrap, { backgroundColor: Palette.primaryTint }]}>
+                <MaterialCommunityIcons
+                  name="file-document-outline"
+                  size={20}
+                  color={Palette.primary}
+                />
+              </View>
+              <Text style={styles.menuLabel}>My Records</Text>
+              <Text style={styles.menuBadge}>{dashboard.totalBills}</Text>
+              <MaterialCommunityIcons
+                name="chevron-right"
+                size={20}
+                color={Palette.primary}
+              />
+            </Pressable>
+
+            <View style={styles.menuDivider} />
+
+            <Pressable
+              onPress={() => router.push('/export-records')}
+              accessibilityRole="button"
+              style={({ pressed }) => [styles.menuRow, pressed && styles.menuRowPressed]}>
+              <View style={[styles.menuIconWrap, { backgroundColor: Palette.successTint }]}>
+                <MaterialCommunityIcons
+                  name="tray-arrow-down"
+                  size={20}
+                  color={Palette.success}
+                />
+              </View>
+              <Text style={styles.menuLabel}>Export Data</Text>
+              <MaterialCommunityIcons
+                name="chevron-right"
+                size={20}
+                color={Palette.primary}
+              />
+            </Pressable>
+
+            <View style={styles.menuDivider} />
+
+            <Pressable
+              onPress={() => setActiveSheet('account')}
+              accessibilityRole="button"
+              style={({ pressed }) => [styles.menuRow, pressed && styles.menuRowPressed]}>
+              <View style={[styles.menuIconWrap, { backgroundColor: Palette.primaryTint }]}>
+                <MaterialCommunityIcons
+                  name="cloud-sync-outline"
+                  size={20}
+                  color={Palette.primary}
+                />
+              </View>
+              <Text style={styles.menuLabel}>Farmer Profile, Cloud & Storage</Text>
+              <MaterialCommunityIcons
+                name="chevron-right"
+                size={20}
+                color={Palette.primary}
+              />
+            </Pressable>
+
+            <View style={styles.menuDivider} />
+
+            <Pressable
+              onPress={() => setActiveSheet('about')}
+              accessibilityRole="button"
+              style={({ pressed }) => [styles.menuRow, pressed && styles.menuRowPressed]}>
+              <View style={[styles.menuIconWrap, { backgroundColor: Palette.surfaceMuted }]}>
+                <MaterialCommunityIcons
+                  name="information-outline"
+                  size={20}
+                  color={Palette.primary}
+                />
+              </View>
+              <Text style={styles.menuLabel}>About App</Text>
+              <MaterialCommunityIcons
+                name="chevron-right"
+                size={20}
+                color={Palette.primary}
+              />
+            </Pressable>
+
+            <View style={styles.menuDivider} />
+
+            <Pressable
+              onPress={() => setActiveSheet('help')}
+              accessibilityRole="button"
+              style={({ pressed }) => [styles.menuRow, pressed && styles.menuRowPressed]}>
+              <View style={[styles.menuIconWrap, { backgroundColor: Palette.surfaceMuted }]}>
+                <MaterialCommunityIcons
+                  name="help-circle-outline"
+                  size={20}
+                  color={Palette.primary}
+                />
+              </View>
+              <Text style={styles.menuLabel}>Help & Support</Text>
+              <MaterialCommunityIcons
+                name="chevron-right"
+                size={20}
+                color={Palette.primary}
+              />
+            </Pressable>
+
+            <View style={styles.menuDivider} />
+
+            <Pressable
+              onPress={handleLogoutPress}
+              accessibilityRole="button"
+              style={({ pressed }) => [styles.menuRow, pressed && styles.menuRowPressed]}>
+              <View style={[styles.menuIconWrap, { backgroundColor: Palette.dangerTint }]}>
+                <MaterialCommunityIcons
+                  name="logout"
+                  size={20}
+                  color={Palette.danger}
+                />
+              </View>
+              <Text style={[styles.menuLabel, { color: Palette.danger }]}>
+                {isSignedIn ? 'Logout' : 'Back to Welcome'}
+              </Text>
+              <MaterialCommunityIcons
+                name="chevron-right"
+                size={20}
+                color={Palette.danger}
+              />
+            </Pressable>
+          </View>
+
+          {/* Bottom Farm Banner matching reference */}
+          <View style={[styles.farmBannerCard, CardShadow]}>
+            <Image
+              source={PASTURE_THUMB}
+              style={styles.farmThumb}
+              contentFit="cover"
+              contentPosition="bottom"
+            />
+            <View style={styles.farmBannerTextWrap}>
+              <Text style={styles.farmBannerLine}>Healthy Cows,</Text>
+              <View style={styles.farmBannerSecondLine}>
+                <Text style={styles.farmBannerLine}>Prosperous Farmers</Text>
+                <MaterialCommunityIcons
+                  name="heart"
+                  size={17}
+                  color={Palette.success}
+                />
+              </View>
+            </View>
+          </View>
         </ScrollView>
       )}
+
+      {/* Account, Farmer Details, Sync & Local SQLite Storage Modal */}
+      <Modal
+        visible={activeSheet === 'account'}
+        animationType="slide"
+        onRequestClose={() => setActiveSheet(null)}>
+        <ScreenContainer
+          edges={['top', 'bottom']}
+          header={
+            <View style={styles.modalHeaderBar}>
+              <Pressable
+                onPress={() => setActiveSheet(null)}
+                accessibilityRole="button"
+                accessibilityLabel="Close settings sheet"
+                style={styles.modalBackBtn}>
+                <MaterialCommunityIcons
+                  name="arrow-left"
+                  size={22}
+                  color={Palette.white}
+                />
+              </Pressable>
+              <Text style={styles.modalHeaderTitle}>
+                Account, Profile & Storage
+              </Text>
+            </View>
+          }>
+          <ScrollView
+            contentContainerStyle={styles.modalScroll}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled">
+            <SupabaseAccountCard />
+
+            <View style={[styles.sectionCard, CardShadow]}>
+              <Text style={styles.sectionTitle}>Farmer & Society Details</Text>
+              <ProfileForm
+                key={profile.updatedAt}
+                profile={profile}
+                onSaveProfile={saveProfile}
+              />
+            </View>
+
+            <View style={[styles.sectionCard, CardShadow]}>
+              <View style={styles.storageTitleRow}>
+                <MaterialCommunityIcons
+                  name="database-outline"
+                  size={20}
+                  color={Palette.success}
+                />
+                <Text style={styles.sectionTitle}>Local SQLite Storage</Text>
+              </View>
+              <Text style={styles.helperText}>
+                Storing {dashboard.totalBills} record(s) on this phone (
+                {dashboard.demoCount} demo sample, {dashboard.localSavedCount} real
+                bills).
+              </Text>
+              <View style={styles.storageButtons}>
+                <AppButton
+                  label="Restore Sample Demo Bills"
+                  icon="restore"
+                  variant="secondary"
+                  onPress={() => void handleRestoreDemo()}
+                />
+                <AppButton
+                  label="Clear Local Records"
+                  icon="delete-sweep-outline"
+                  variant="outline"
+                  onPress={handleClearRecords}
+                />
+              </View>
+            </View>
+          </ScrollView>
+        </ScreenContainer>
+      </Modal>
+
+      {/* About App Modal */}
+      <Modal
+        visible={activeSheet === 'about'}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setActiveSheet(null)}>
+        <Pressable
+          style={styles.infoModalBackdrop}
+          onPress={() => setActiveSheet(null)}>
+          <Pressable style={[styles.infoModalCard, CardShadow]} onPress={() => {}}>
+            <View style={styles.infoModalHeader}>
+              <MaterialCommunityIcons
+                name="cow"
+                size={26}
+                color={Palette.primary}
+              />
+              <Text style={styles.infoModalTitle}>About My Dairy</Text>
+            </View>
+            <Text style={styles.infoModalBody}>
+              My Dairy (v1.0.0) helps individual dairy farmers scan printed milk society bills with on-device OCR, store verified records offline in SQLite, back them up securely under your own Google / Supabase account, and export CSV reports anytime.
+            </Text>
+            <Text style={styles.infoModalMeta}>
+              • Private Supabase Storage bucket (`milk-bills`){'\n'}
+              • Row Level Security isolated by user ID{'\n'}
+              • Never fabricates society totals
+            </Text>
+            <AppButton
+              label="Close"
+              onPress={() => setActiveSheet(null)}
+            />
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* Help & Support Modal */}
+      <Modal
+        visible={activeSheet === 'help'}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setActiveSheet(null)}>
+        <Pressable
+          style={styles.infoModalBackdrop}
+          onPress={() => setActiveSheet(null)}>
+          <Pressable style={[styles.infoModalCard, CardShadow]} onPress={() => {}}>
+            <View style={styles.infoModalHeader}>
+              <MaterialCommunityIcons
+                name="help-circle-outline"
+                size={26}
+                color={Palette.primary}
+              />
+              <Text style={styles.infoModalTitle}>Help & Support</Text>
+            </View>
+            <Text style={styles.infoModalBody}>
+              1. Tap Scan Milk Bill on Home and keep the printed slip flat inside the corner brackets in bright light.{'\n'}
+              2. Check amber highlighted fields on Review Details before tapping Save Record.{'\n'}
+              3. Bills created offline stay Pending in History and sync automatically once internet returns.{'\n'}
+              4. Use Export Data in Profile or Download as CSV in History to save or share spreadsheets.
+            </Text>
+            <AppButton
+              label="Got It"
+              onPress={() => setActiveSheet(null)}
+            />
+          </Pressable>
+        </Pressable>
+      </Modal>
     </ScreenContainer>
   );
 }
 
 const styles = StyleSheet.create({
+  whiteHeader: {
+    backgroundColor: Palette.surface,
+    borderBottomWidth: 1,
+    borderBottomColor: Palette.border,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: 14,
+    minHeight: 60,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  headerTitleGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  headerTitle: {
+    fontSize: 21,
+    fontWeight: '800',
+    color: Palette.textPrimary,
+  },
   paddedWrap: {
     flex: 1,
     padding: Spacing.lg,
@@ -282,41 +701,250 @@ const styles = StyleSheet.create({
     gap: Spacing.lg,
     paddingBottom: Spacing.xxxl,
   },
+  profileHeroCard: {
+    backgroundColor: Palette.surface,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: Palette.border,
+    overflow: 'hidden',
+  },
+  cardTopAccent: {
+    height: 18,
+    backgroundColor: '#E1EEFD',
+  },
+  profileRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+    paddingHorizontal: Spacing.lg,
+    paddingTop: Spacing.sm,
+    paddingBottom: Spacing.md,
+  },
+  avatarRing: {
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    borderWidth: 3,
+    borderColor: Palette.white,
+    backgroundColor: Palette.primaryTint,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: -12,
+  },
+  avatarImage: {
+    width: '100%',
+    height: '100%',
+  },
+  avatarFallback: {
+    width: '100%',
+    height: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  profileTextCol: {
+    flex: 1,
+    gap: 2,
+  },
+  farmerName: {
+    fontSize: 19,
+    fontWeight: '800',
+    color: Palette.textPrimary,
+  },
+  googleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  farmerEmail: {
+    fontSize: 13.5,
+    fontWeight: '500',
+    color: Palette.textSecondary,
+    flexShrink: 1,
+  },
+  farmerMeta: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: Palette.textMuted,
+  },
+  editChipBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: Palette.primaryTint,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cloudBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: 10,
+    backgroundColor: Palette.surfaceMuted,
+    borderTopWidth: 1,
+    borderTopColor: Palette.border,
+  },
+  cloudBarLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  cloudBarText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: Palette.textSecondary,
+    flexShrink: 1,
+  },
+  cloudBarAction: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: Palette.primary,
+  },
+  connectGoogleStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: 11,
+    backgroundColor: Palette.primaryTint,
+    borderTopWidth: 1,
+    borderTopColor: Palette.primaryTintBorder,
+  },
+  connectGoogleText: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '700',
+    color: Palette.primaryDark,
+  },
+  menuCard: {
+    backgroundColor: Palette.surface,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: Palette.border,
+    overflow: 'hidden',
+  },
+  menuRow: {
+    minHeight: 58,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: Spacing.lg,
+    gap: Spacing.md,
+  },
+  menuRowPressed: {
+    backgroundColor: Palette.surfaceMuted,
+  },
+  menuIconWrap: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  menuLabel: {
+    flex: 1,
+    fontSize: 15.5,
+    fontWeight: '600',
+    color: Palette.textPrimary,
+  },
+  menuBadge: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: Palette.primary,
+    backgroundColor: Palette.primaryTint,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: Radii.pill,
+  },
+  menuDivider: {
+    height: 1,
+    backgroundColor: Palette.border,
+    marginLeft: 66,
+  },
+  farmBannerCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#E8F7ED',
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: '#C5EBD3',
+    overflow: 'hidden',
+    height: 88,
+  },
+  farmThumb: {
+    width: 118,
+    height: '100%',
+  },
+  farmBannerTextWrap: {
+    flex: 1,
+    paddingHorizontal: Spacing.md,
+    justifyContent: 'center',
+    gap: 2,
+  },
+  farmBannerLine: {
+    fontSize: 15.5,
+    fontWeight: '700',
+    color: '#17663A',
+  },
+  farmBannerSecondLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  modalHeaderBar: {
+    backgroundColor: Palette.primary,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+  },
+  modalBackBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalHeaderTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: Palette.white,
+  },
+  modalScroll: {
+    padding: Spacing.lg,
+    gap: Spacing.lg,
+    paddingBottom: Spacing.xxxl,
+  },
   sectionCard: {
     backgroundColor: Palette.surface,
-    borderRadius: Radii.lg,
+    borderRadius: 18,
     borderWidth: 1,
     borderColor: Palette.border,
     padding: Spacing.lg,
     gap: Spacing.md,
   },
-  profileHeaderRow: {
+  formStack: {
+    gap: Spacing.md,
+  },
+  storageTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.md,
-    paddingBottom: Spacing.sm,
-    borderBottomWidth: 1,
-    borderBottomColor: Palette.border,
+    gap: Spacing.sm,
   },
-  avatarCircle: {
-    width: 56,
-    height: 56,
-    borderRadius: Radii.pill,
-    backgroundColor: Palette.primaryTint,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  profileHeaderText: {
-    flex: 1,
-    gap: 2,
-  },
-  profileName: {
+  sectionTitle: {
     ...Typography.sectionTitle,
     color: Palette.textPrimary,
   },
-  profileMeta: {
-    ...Typography.caption,
+  helperText: {
+    ...Typography.body,
+    fontSize: 14,
     color: Palette.textSecondary,
+  },
+  storageButtons: {
+    gap: Spacing.sm,
   },
   rowFields: {
     flexDirection: 'row',
@@ -332,11 +960,9 @@ const styles = StyleSheet.create({
   chipRow: {
     flexDirection: 'row',
     gap: Spacing.sm,
-    flexWrap: 'wrap',
   },
   choiceChip: {
     flex: 1,
-    minWidth: 92,
     minHeight: TouchTargets.minHeight,
     borderRadius: Radii.md,
     borderWidth: 1.5,
@@ -357,21 +983,43 @@ const styles = StyleSheet.create({
     color: Palette.primaryDark,
     fontWeight: '700',
   },
-  statusHeader: {
+  infoModalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.45)',
+    justifyContent: 'center',
+    padding: Spacing.xl,
+  },
+  infoModalCard: {
+    backgroundColor: Palette.white,
+    borderRadius: 20,
+    padding: Spacing.xl,
+    gap: Spacing.md,
+  },
+  infoModalHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
   },
-  sectionTitle: {
-    ...Typography.sectionTitle,
+  infoModalTitle: {
+    ...Typography.title,
+    fontSize: 20,
     color: Palette.textPrimary,
   },
-  helperText: {
+  infoModalBody: {
     ...Typography.body,
-    fontSize: 14,
+    fontSize: 14.5,
+    lineHeight: 22,
     color: Palette.textSecondary,
   },
-  storageButtons: {
-    gap: Spacing.sm,
+  infoModalMeta: {
+    ...Typography.caption,
+    lineHeight: 20,
+    color: Palette.primaryDark,
+    backgroundColor: Palette.primaryTint,
+    padding: Spacing.md,
+    borderRadius: Radii.md,
+  },
+  pressed: {
+    opacity: 0.78,
   },
 });

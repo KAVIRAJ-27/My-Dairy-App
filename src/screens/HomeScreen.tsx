@@ -1,7 +1,9 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import React, { useState } from 'react';
+import { StatusBar } from 'expo-status-bar';
+import React, { useMemo, useState } from 'react';
 import {
+  Modal,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -9,19 +11,38 @@ import {
   Text,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { AppButton } from '@/components/AppButton';
-import { AppHeader } from '@/components/AppHeader';
-import { DemoBanner } from '@/components/DemoBanner';
 import { MilkRecordCard } from '@/components/MilkRecordCard';
-import { ScreenContainer } from '@/components/ScreenContainer';
 import { EmptyState, ErrorState, LoadingState } from '@/components/StateView';
-import { SummaryCard } from '@/components/SummaryCard';
-import { CardShadow, Palette, Radii, Spacing, Typography } from '@/constants/theme';
+import {
+  CardShadow,
+  MaxContentWidth,
+  Palette,
+  Radii,
+  Spacing,
+  TouchTargets,
+  Typography,
+} from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { useDairy } from '@/context/DairyContext';
-import { formatCurrency, formatLiters, formatPercent } from '@/services/analytics';
+import {
+  computeMonthlyHeroSummary,
+  computeTodayMetrics,
+  formatCurrency,
+  formatLiters,
+} from '@/services/analytics';
 import type { MilkBillRecord } from '@/types/dairy';
+
+function getFarmerFirstName(rawName: string | undefined): string {
+  const cleaned = (rawName ?? '')
+    .replace(/\(Demo Farmer\)/i, '')
+    .trim();
+  if (!cleaned) {
+    return 'Farmer';
+  }
+  return cleaned.split(/\s+/)[0] ?? 'Farmer';
+}
 
 export default function HomeScreen() {
   const router = useRouter();
@@ -37,7 +58,19 @@ export default function HomeScreen() {
     restoreDemoData,
     syncNow,
   } = useDairy();
+
   const [refreshing, setRefreshing] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  const todayMetrics = useMemo(() => computeTodayMetrics(records), [records]);
+  const monthlySummary = useMemo(
+    () => computeMonthlyHeroSummary(records),
+    [records]
+  );
+
+  const recentRecords = useMemo(() => records.slice(0, 2), [records]);
+  const farmerFirstName = getFarmerFirstName(user?.fullName || profile.farmerName);
+  const pendingOrFailed = dashboard.pendingSyncCount + dashboard.failedSyncCount;
 
   const handleRefresh = async () => {
     setRefreshing(true);
@@ -52,256 +85,477 @@ export default function HomeScreen() {
     router.push({ pathname: '/review-bill', params: { id: record.id } });
   };
 
-  const recentRecords = records.slice(0, 3);
+  const handleBellPress = () => {
+    if (isSignedIn && pendingOrFailed > 0 && !cloudSync.isSyncing) {
+      void syncNow();
+      return;
+    }
+    router.push('/(tabs)/profile');
+  };
 
   return (
-    <ScreenContainer
-      header={
-        <AppHeader
-          title="My Dairy"
-          subtitle={`${profile.societyName} • ${profile.farmerCode}`}
-          rightElement={
-            <Pressable
-              onPress={() => router.push('/(tabs)/profile')}
-              accessibilityRole="button"
-              accessibilityLabel="Open profile and settings"
-              style={({ pressed }) => [styles.headerBadge, pressed && styles.pressed]}>
-              <MaterialCommunityIcons
-                name={isSignedIn ? 'cloud-check-outline' : 'account-circle-outline'}
-                size={18}
-                color={Palette.white}
-              />
-              <Text style={styles.headerBadgeText}>
-                {isSignedIn ? 'Cloud Ready' : 'Local'}
-              </Text>
-            </Pressable>
-          }
-        />
-      }>
-      {isLoading ? (
-        <LoadingState message="Loading your milk ledger..." />
-      ) : error ? (
-        <View style={styles.paddedContainer}>
-          <ErrorState message={error} onRetry={() => void refreshData()} />
-        </View>
-      ) : (
-        <ScrollView
-          contentContainerStyle={styles.scrollContent}
-          showsVerticalScrollIndicator={false}
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={() => void handleRefresh()}
-              colors={[Palette.primary]}
-              tintColor={Palette.primary}
-            />
-          }>
-          {dashboard.demoCount > 0 ? (
-            <DemoBanner
-              title="Sample Demo Data Active"
-              message={`Showing ${dashboard.demoCount} sample bill(s) alongside ${dashboard.localSavedCount} saved entry(ies). Sample bills are marked DEMO.`}
-            />
-          ) : null}
+    <SafeAreaView style={styles.safeArea} edges={['top']}>
+      <StatusBar style="light" />
+      <View style={styles.outerWrap}>
+        <View style={styles.innerWrap}>
+          {/* Top Royal Blue to Sky Fade Header matching reference */}
+          <View style={styles.topHeaderShell}>
+            <View style={styles.topUtilityBar}>
+              <Pressable
+                onPress={() => setMenuOpen(true)}
+                accessibilityRole="button"
+                accessibilityLabel="Open quick menu"
+                style={({ pressed }) => [styles.iconBtn, pressed && styles.pressed]}>
+                <MaterialCommunityIcons name="menu" size={24} color={Palette.white} />
+              </Pressable>
 
-          <View style={[styles.scanActionCard, CardShadow]}>
-            <View style={styles.scanCardTop}>
-              <View style={styles.scanIconWrap}>
-                <MaterialCommunityIcons name="camera-document" size={28} color={Palette.white} />
-              </View>
-              <View style={styles.scanTextWrap}>
-                <Text style={styles.scanTitle}>Add a Milk Society Bill</Text>
-                <Text style={styles.scanSubtitle}>
-                  Scan a milk society bill using your camera or enter details manually to save in SQLite.
-                </Text>
-              </View>
+              <Pressable
+                onPress={handleBellPress}
+                accessibilityRole="button"
+                accessibilityLabel="Cloud sync status and profile"
+                style={({ pressed }) => [styles.iconBtn, pressed && styles.pressed]}>
+                <MaterialCommunityIcons
+                  name={pendingOrFailed > 0 ? 'bell-badge-outline' : 'bell-outline'}
+                  size={23}
+                  color={Palette.white}
+                />
+                {pendingOrFailed > 0 ? <View style={styles.bellDot} /> : null}
+              </Pressable>
             </View>
-            <View style={styles.scanButtonsRow}>
-              <AppButton
-                label="Scan Milk Bill"
-                icon="camera-outline"
-                onPress={() => router.push('/scan-bill')}
-                style={styles.flexButton}
-              />
-              <AppButton
-                label="Manual Entry"
-                icon="pencil-plus-outline"
-                variant="secondary"
-                onPress={() =>
-                  router.push({ pathname: '/review-bill', params: { mode: 'new' } })
-                }
-                style={styles.flexButton}
-              />
+
+            <View style={styles.greetingBand}>
+              <Text style={styles.greetingTitle} numberOfLines={1}>
+                Hello, {farmerFirstName}!
+              </Text>
+              <View style={styles.greetingSubRow}>
+                <Text style={styles.greetingSubtitle} numberOfLines={1}>
+                  Your Dairy Records
+                </Text>
+                {dashboard.demoCount > 0 ? (
+                  <View style={styles.demoTag}>
+                    <Text style={styles.demoTagText}>Demo Active</Text>
+                  </View>
+                ) : isSignedIn ? (
+                  <View style={styles.cloudTag}>
+                    <MaterialCommunityIcons
+                      name={cloudSync.isSyncing ? 'cloud-sync-outline' : 'cloud-check-outline'}
+                      size={12}
+                      color={Palette.success}
+                    />
+                    <Text style={styles.cloudTagText}>
+                      {cloudSync.isSyncing
+                        ? 'Syncing'
+                        : pendingOrFailed > 0
+                          ? `${pendingOrFailed} Pending`
+                          : 'Cloud Synced'}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
             </View>
           </View>
 
-          {records.length === 0 ? (
-            <EmptyState
-              icon="receipt-text-outline"
-              title="No Milk Bills Yet"
-              message="Add a manual bill entry or restore the sample demo bills to explore how My Dairy tracks liters, Fat, SNF, and earnings."
-              actionLabel="Add Manual Bill"
-              onAction={() =>
-                router.push({ pathname: '/review-bill', params: { mode: 'new' } })
-              }
-              secondaryLabel="Restore Demo Data"
-              onSecondaryAction={() => void restoreDemoData()}
-            />
+          {isLoading ? (
+            <LoadingState message="Loading your milk ledger..." />
+          ) : error ? (
+            <View style={styles.paddedWrap}>
+              <ErrorState message={error} onRetry={() => void refreshData()} />
+            </View>
           ) : (
-            <>
-              <View style={styles.sectionHeader}>
-                <Text style={styles.sectionTitle}>Summary Overview</Text>
-                <Text style={styles.sectionMeta}>{dashboard.totalBills} Bills</Text>
+            <ScrollView
+              contentContainerStyle={styles.scrollContent}
+              showsVerticalScrollIndicator={false}
+              refreshControl={
+                <RefreshControl
+                  refreshing={refreshing}
+                  onRefresh={() => void handleRefresh()}
+                  colors={[Palette.primary]}
+                  tintColor={Palette.primary}
+                />
+              }>
+              {/* Dual Today's Milk & Today's Earnings Cards */}
+              <View style={styles.todayRow}>
+                <View style={[styles.todayMilkCard, CardShadow]}>
+                  <View style={styles.todayIconCircleGreen}>
+                    <MaterialCommunityIcons
+                      name="pail-outline"
+                      size={24}
+                      color={Palette.success}
+                    />
+                  </View>
+                  <Text style={styles.todayLabel}>Today&apos;s Milk</Text>
+                  <Text
+                    style={styles.todayMilkValue}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit>
+                    {formatLiters(todayMetrics.totalLiters)}
+                  </Text>
+                </View>
+
+                <View style={[styles.todayEarningsCard, CardShadow]}>
+                  <View style={styles.todayIconCircleBlue}>
+                    <Text style={styles.currencyGlyph}>
+                      {profile.currencySymbol}
+                    </Text>
+                  </View>
+                  <Text style={styles.todayLabel}>Today&apos;s Earnings</Text>
+                  <Text
+                    style={styles.todayEarningsValue}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit>
+                    {formatCurrency(todayMetrics.totalEarnings, profile.currencySymbol)}
+                  </Text>
+                </View>
               </View>
 
-              <View style={styles.gridRow}>
-                <SummaryCard
-                  title="Total Earnings"
-                  value={formatCurrency(dashboard.totalEarnings, profile.currencySymbol)}
-                  subtitle="Across recorded bills"
-                  icon="cash-multiple"
-                  tone="green"
-                  style={styles.gridCard}
-                />
-                <SummaryCard
-                  title="Total Milk"
-                  value={formatLiters(dashboard.totalLiters)}
-                  subtitle={`${dashboard.totalBills} collections`}
-                  icon="cup-water"
-                  tone="blue"
-                  style={styles.gridCard}
-                />
-              </View>
-
-              <View style={styles.gridRow}>
-                <SummaryCard
-                  title="Average Rate"
-                  value={`${formatCurrency(dashboard.averageRate, profile.currencySymbol)}/L`}
-                  subtitle="Weighted by liters"
-                  icon="scale-balance"
-                  tone="blue"
-                  style={styles.gridCard}
-                />
-                <SummaryCard
-                  title="Avg Fat / SNF"
-                  value={`${formatPercent(dashboard.averageFat)} / ${formatPercent(dashboard.averageSnf)}`}
-                  subtitle="Milk quality average"
-                  icon="water-percent"
-                  tone="neutral"
-                  style={styles.gridCard}
-                />
-              </View>
-
-              <View
-                style={[
-                  styles.syncStatusCard,
-                  isSignedIn &&
-                    dashboard.failedSyncCount === 0 &&
-                    styles.syncAuthorizedCard,
-                  dashboard.failedSyncCount > 0 && styles.syncFailedCard,
-                ]}>
+              {/* Sync Attention Banner (shown only when real sync action is needed) */}
+              {isSignedIn && (pendingOrFailed > 0 || cloudSync.lastError) ? (
                 <Pressable
-                  onPress={() => router.push('/(tabs)/profile')}
+                  onPress={() => void syncNow()}
                   accessibilityRole="button"
                   style={({ pressed }) => [
-                    styles.syncStatusLeft,
+                    styles.syncBanner,
+                    dashboard.failedSyncCount > 0 && styles.syncBannerError,
                     pressed && styles.pressed,
                   ]}>
                   <MaterialCommunityIcons
                     name={
                       dashboard.failedSyncCount > 0
                         ? 'cloud-alert-outline'
-                        : isSignedIn
-                          ? 'cloud-check-outline'
-                          : 'cloud-off-outline'
+                        : 'cloud-upload-outline'
                     }
-                    size={22}
-                    color={
-                      dashboard.failedSyncCount > 0
-                        ? Palette.danger
-                        : isSignedIn
-                          ? Palette.success
-                          : Palette.primary
-                    }
-                  />
-                  <View style={styles.syncTextBlock}>
-                    <Text style={styles.syncTitle}>
-                      {isSignedIn && user
-                        ? cloudSync.isSyncing
-                          ? 'Syncing with Supabase...'
-                          : dashboard.failedSyncCount > 0
-                            ? `${dashboard.failedSyncCount} Bill(s) Failed to Sync`
-                            : dashboard.pendingSyncCount > 0
-                              ? `${dashboard.pendingSyncCount} Bill(s) Pending Upload`
-                              : `Cloud Synced • ${user.email}`
-                        : 'Cloud Account: Not Signed In'}
-                    </Text>
-                    <Text style={styles.syncSubtitle}>
-                      {isSignedIn
-                        ? cloudSync.lastError
-                          ? cloudSync.lastError
-                          : `${dashboard.syncedCount} synced • ${dashboard.pendingSyncCount} pending${
-                              cloudSync.isOnline === false ? ' • Offline' : ''
-                            }`
-                        : 'Records are saved locally in SQLite. Tap to sign in with Google in Profile & Settings.'}
-                    </Text>
-                  </View>
-                  <MaterialCommunityIcons
-                    name="chevron-right"
                     size={20}
-                    color={Palette.textMuted}
+                    color={
+                      dashboard.failedSyncCount > 0 ? Palette.danger : Palette.primary
+                    }
                   />
+                  <Text style={styles.syncBannerText} numberOfLines={2}>
+                    {cloudSync.lastError
+                      ? cloudSync.lastError
+                      : `${pendingOrFailed} bill(s) waiting to sync with cloud.`}
+                  </Text>
+                  <Text style={styles.syncActionLink}>
+                    {cloudSync.isSyncing ? 'Syncing...' : 'Sync Now'}
+                  </Text>
                 </Pressable>
+              ) : null}
 
-                {isSignedIn &&
-                (dashboard.pendingSyncCount > 0 || dashboard.failedSyncCount > 0) ? (
-                  <View style={styles.syncActionWrap}>
-                    <AppButton
-                      label={
-                        cloudSync.isSyncing
-                          ? 'Syncing...'
-                          : dashboard.failedSyncCount > 0
-                            ? 'Retry Failed Sync'
-                            : 'Sync Pending Bills'
-                      }
-                      icon="cloud-sync-outline"
-                      variant={dashboard.failedSyncCount > 0 ? 'primary' : 'success'}
-                      loading={cloudSync.isSyncing}
-                      onPress={() => void syncNow()}
-                    />
-                  </View>
-                ) : null}
-              </View>
-
+              {/* Recent Records */}
               <View style={styles.sectionHeader}>
-                <Text style={styles.sectionTitle}>Recent Milk Bills</Text>
+                <Text style={styles.sectionTitle}>Recent Records</Text>
                 <Pressable
                   onPress={() => router.push('/(tabs)/history')}
                   accessibilityRole="button"
-                  style={({ pressed }) => pressed && styles.pressed}>
-                  <Text style={styles.viewAllLink}>View All</Text>
+                  hitSlop={8}
+                  style={styles.viewAllBtn}>
+                  <Text style={styles.viewAllText}>View All</Text>
+                  <MaterialCommunityIcons
+                    name="arrow-right"
+                    size={16}
+                    color={Palette.primary}
+                  />
                 </Pressable>
               </View>
 
-              <View style={styles.recordsList}>
-                {recentRecords.map((record) => (
-                  <MilkRecordCard
-                    key={record.id}
-                    record={record}
-                    currencySymbol={profile.currencySymbol}
-                    onPress={handleOpenRecord}
+              {records.length === 0 ? (
+                <EmptyState
+                  icon="receipt-text-outline"
+                  title="No Milk Bills Yet"
+                  message="Scan a milk society bill or enter details manually to start tracking liters and earnings."
+                  actionLabel="Scan Milk Bill"
+                  onAction={() => router.push('/scan-bill')}
+                  secondaryLabel="Restore Demo Data"
+                  onSecondaryAction={() => void restoreDemoData()}
+                />
+              ) : (
+                <View style={styles.recentList}>
+                  {recentRecords.map((item) => (
+                    <MilkRecordCard
+                      key={item.id}
+                      record={item}
+                      currencySymbol={profile.currencySymbol}
+                      compact
+                      onPress={handleOpenRecord}
+                    />
+                  ))}
+                </View>
+              )}
+
+              {/* Primary Scan CTA Button */}
+              <View style={styles.ctaGroup}>
+                <Pressable
+                  onPress={() => router.push('/scan-bill')}
+                  accessibilityRole="button"
+                  accessibilityLabel="Scan Milk Bill"
+                  style={({ pressed }) => [
+                    styles.scanButton,
+                    CardShadow,
+                    pressed && styles.pressed,
+                  ]}>
+                  <MaterialCommunityIcons
+                    name="line-scan"
+                    size={22}
+                    color={Palette.white}
                   />
-                ))}
+                  <Text style={styles.scanButtonText}>Scan Milk Bill</Text>
+                </Pressable>
+
+                <Pressable
+                  onPress={() =>
+                    router.push({ pathname: '/review-bill', params: { mode: 'new' } })
+                  }
+                  accessibilityRole="button"
+                  style={styles.manualEntryLink}>
+                  <MaterialCommunityIcons
+                    name="pencil-plus-outline"
+                    size={16}
+                    color={Palette.primary}
+                  />
+                  <Text style={styles.manualEntryLinkText}>
+                    Or enter milk bill manually
+                  </Text>
+                </Pressable>
               </View>
-            </>
+
+              {/* Monthly Summary Card */}
+              <View style={[styles.monthlyCard, CardShadow]}>
+                <View style={styles.monthlyHeader}>
+                  <View style={styles.monthlyTitleRow}>
+                    <View style={styles.monthlyIconWrap}>
+                      <MaterialCommunityIcons
+                        name="chart-box-outline"
+                        size={18}
+                        color={Palette.primary}
+                      />
+                    </View>
+                    <Text style={styles.monthlyTitle}>Monthly Summary</Text>
+                    <Text style={styles.monthlyPeriodTag}>
+                      {monthlySummary.monthLabel}
+                    </Text>
+                  </View>
+
+                  {monthlySummary.growthPercent !== null ? (
+                    <View
+                      style={[
+                        styles.trendBadge,
+                        monthlySummary.growthPercent < 0 && styles.trendBadgeDown,
+                      ]}>
+                      <MaterialCommunityIcons
+                        name={
+                          monthlySummary.growthPercent >= 0
+                            ? 'arrow-up'
+                            : 'arrow-down'
+                        }
+                        size={13}
+                        color={
+                          monthlySummary.growthPercent >= 0
+                            ? Palette.success
+                            : Palette.danger
+                        }
+                      />
+                      <Text
+                        style={[
+                          styles.trendBadgeText,
+                          monthlySummary.growthPercent < 0 && {
+                            color: Palette.danger,
+                          },
+                        ]}>
+                        {Math.abs(monthlySummary.growthPercent)}%
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
+
+                <View style={styles.monthlyMetricsRow}>
+                  <View style={styles.monthlyMetricCol}>
+                    <Text style={styles.monthlyMetricLabel}>Total Milk</Text>
+                    <Text style={styles.monthlyMetricValue}>
+                      {formatLiters(monthlySummary.totalLiters)}
+                    </Text>
+                  </View>
+
+                  <View style={styles.monthlyDivider} />
+
+                  <View style={styles.monthlyMetricCol}>
+                    <Text style={styles.monthlyMetricLabel}>Total Earnings</Text>
+                    <Text style={styles.monthlyMetricValue}>
+                      {formatCurrency(
+                        monthlySummary.totalEarnings,
+                        profile.currencySymbol
+                      )}
+                    </Text>
+                  </View>
+                </View>
+              </View>
+            </ScrollView>
           )}
-        </ScrollView>
-      )}
-    </ScreenContainer>
+        </View>
+      </View>
+
+      {/* Quick Action Drawer Modal from top-left Menu button */}
+      <Modal
+        visible={menuOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setMenuOpen(false)}>
+        <Pressable
+          style={styles.modalBackdrop}
+          onPress={() => setMenuOpen(false)}>
+          <View style={[styles.quickMenuCard, CardShadow]}>
+            <Text style={styles.quickMenuTitle}>Quick Actions</Text>
+            <Pressable
+              style={styles.quickMenuItem}
+              onPress={() => {
+                setMenuOpen(false);
+                router.push('/scan-bill');
+              }}>
+              <MaterialCommunityIcons
+                name="line-scan"
+                size={20}
+                color={Palette.primary}
+              />
+              <Text style={styles.quickMenuLabel}>Scan Milk Bill</Text>
+            </Pressable>
+            <Pressable
+              style={styles.quickMenuItem}
+              onPress={() => {
+                setMenuOpen(false);
+                router.push({ pathname: '/review-bill', params: { mode: 'new' } });
+              }}>
+              <MaterialCommunityIcons
+                name="pencil-plus-outline"
+                size={20}
+                color={Palette.primary}
+              />
+              <Text style={styles.quickMenuLabel}>Manual Bill Entry</Text>
+            </Pressable>
+            <Pressable
+              style={styles.quickMenuItem}
+              onPress={() => {
+                setMenuOpen(false);
+                router.push('/export-records');
+              }}>
+              <MaterialCommunityIcons
+                name="file-delimited-outline"
+                size={20}
+                color={Palette.success}
+              />
+              <Text style={styles.quickMenuLabel}>Export Records (CSV)</Text>
+            </Pressable>
+            <Pressable
+              style={styles.quickMenuItem}
+              onPress={() => {
+                setMenuOpen(false);
+                router.push('/(tabs)/profile');
+              }}>
+              <MaterialCommunityIcons
+                name="cog-outline"
+                size={20}
+                color={Palette.textSecondary}
+              />
+              <Text style={styles.quickMenuLabel}>Profile & Settings</Text>
+            </Pressable>
+          </View>
+        </Pressable>
+      </Modal>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  paddedContainer: {
+  safeArea: {
+    flex: 1,
+    backgroundColor: Palette.primary,
+  },
+  outerWrap: {
+    flex: 1,
+    backgroundColor: Palette.background,
+    alignItems: 'center',
+  },
+  innerWrap: {
+    flex: 1,
+    width: '100%',
+    maxWidth: MaxContentWidth,
+  },
+  topHeaderShell: {
+    backgroundColor: Palette.primary,
+    paddingBottom: 18,
+    borderBottomLeftRadius: 24,
+    borderBottomRightRadius: 24,
+  },
+  topUtilityBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: Spacing.md,
+    paddingTop: 4,
+    paddingBottom: 6,
+  },
+  iconBtn: {
+    width: TouchTargets.minHeight,
+    height: TouchTargets.minHeight,
+    borderRadius: Radii.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bellDot: {
+    position: 'absolute',
+    top: 11,
+    right: 11,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#FDE047',
+  },
+  greetingBand: {
+    paddingHorizontal: Spacing.lg,
+    gap: 4,
+  },
+  greetingTitle: {
+    fontSize: 26,
+    lineHeight: 32,
+    fontWeight: '800',
+    color: Palette.white,
+    letterSpacing: -0.3,
+  },
+  greetingSubRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+  },
+  greetingSubtitle: {
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '500',
+    color: 'rgba(255, 255, 255, 0.9)',
+  },
+  demoTag: {
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: Radii.pill,
+  },
+  demoTagText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: Palette.white,
+  },
+  cloudTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: Palette.white,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
+    borderRadius: Radii.pill,
+  },
+  cloudTagText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: Palette.primaryDark,
+  },
+  paddedWrap: {
     flex: 1,
     padding: Spacing.lg,
     justifyContent: 'center',
@@ -311,129 +565,269 @@ const styles = StyleSheet.create({
     gap: Spacing.lg,
     paddingBottom: Spacing.xxxl,
   },
-  headerBadge: {
+  todayRow: {
     flexDirection: 'row',
+    gap: Spacing.md,
+  },
+  todayMilkCard: {
+    flex: 1,
+    backgroundColor: '#E3F7EB',
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: '#C3EAD3',
+    paddingVertical: Spacing.lg,
+    paddingHorizontal: Spacing.md,
     alignItems: 'center',
     gap: 6,
-    backgroundColor: 'rgba(255, 255, 255, 0.18)',
-    paddingHorizontal: Spacing.md,
-    paddingVertical: 6,
-    borderRadius: Radii.pill,
   },
-  headerBadgeText: {
-    ...Typography.caption,
-    color: Palette.white,
-    fontWeight: '700',
-  },
-  scanActionCard: {
-    backgroundColor: Palette.surface,
-    borderRadius: Radii.lg,
+  todayEarningsCard: {
+    flex: 1,
+    backgroundColor: '#E6F1FE',
+    borderRadius: 18,
     borderWidth: 1,
-    borderColor: Palette.primaryTintBorder,
-    padding: Spacing.lg,
-    gap: Spacing.md,
-  },
-  scanCardTop: {
-    flexDirection: 'row',
+    borderColor: '#C5DDFC',
+    paddingVertical: Spacing.lg,
+    paddingHorizontal: Spacing.md,
     alignItems: 'center',
-    gap: Spacing.md,
+    gap: 6,
   },
-  scanIconWrap: {
-    width: 52,
-    height: 52,
-    borderRadius: Radii.md,
-    backgroundColor: Palette.primary,
+  todayIconCircleGreen: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(29, 138, 78, 0.12)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  scanTextWrap: {
-    flex: 1,
-    gap: 2,
+  todayIconCircleBlue: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(23, 105, 196, 0.12)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  scanTitle: {
-    ...Typography.sectionTitle,
+  currencyGlyph: {
+    fontSize: 22,
+    fontWeight: '800',
+    color: Palette.primary,
+  },
+  todayLabel: {
+    fontSize: 13.5,
+    fontWeight: '600',
+    color: Palette.textSecondary,
+    textAlign: 'center',
+  },
+  todayMilkValue: {
+    fontSize: 26,
+    lineHeight: 32,
+    fontWeight: '800',
+    color: Palette.success,
+  },
+  todayEarningsValue: {
+    fontSize: 24,
+    lineHeight: 32,
+    fontWeight: '800',
+    color: Palette.primary,
+  },
+  syncBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    backgroundColor: Palette.primaryTint,
+    borderWidth: 1,
+    borderColor: Palette.primaryTintBorder,
+    borderRadius: Radii.md,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+  },
+  syncBannerError: {
+    backgroundColor: Palette.dangerTint,
+    borderColor: Palette.dangerBorder,
+  },
+  syncBannerText: {
+    flex: 1,
+    fontSize: 12.5,
+    fontWeight: '600',
     color: Palette.textPrimary,
   },
-  scanSubtitle: {
-    ...Typography.caption,
-    color: Palette.textSecondary,
-    lineHeight: 18,
-  },
-  scanButtonsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: Spacing.sm,
-  },
-  flexButton: {
-    flexGrow: 1,
-    minWidth: 140,
+  syncActionLink: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: Palette.primary,
   },
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: Spacing.xs,
   },
   sectionTitle: {
     ...Typography.sectionTitle,
+    fontSize: 18,
     color: Palette.textPrimary,
   },
-  sectionMeta: {
-    ...Typography.label,
-    color: Palette.textMuted,
-  },
-  viewAllLink: {
-    ...Typography.label,
-    color: Palette.primary,
-    fontWeight: '700',
-  },
-  gridRow: {
+  viewAllBtn: {
     flexDirection: 'row',
-    gap: Spacing.md,
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: 4,
+    paddingHorizontal: 4,
   },
-  gridCard: {
-    flex: 1,
+  viewAllText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: Palette.primary,
   },
-  syncStatusCard: {
-    backgroundColor: Palette.surface,
-    borderRadius: Radii.md,
-    borderWidth: 1,
-    borderColor: Palette.border,
-    padding: Spacing.md,
+  recentList: {
     gap: Spacing.sm,
   },
-  syncAuthorizedCard: {
+  ctaGroup: {
+    gap: Spacing.xs,
+    alignItems: 'center',
+  },
+  scanButton: {
+    width: '100%',
+    minHeight: 56,
+    borderRadius: 16,
+    backgroundColor: Palette.primary,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.sm,
+  },
+  scanButtonText: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: Palette.white,
+  },
+  manualEntryLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 6,
+    paddingHorizontal: Spacing.md,
+  },
+  manualEntryLinkText: {
+    fontSize: 13.5,
+    fontWeight: '600',
+    color: Palette.primary,
+  },
+  monthlyCard: {
+    backgroundColor: Palette.surface,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: Palette.border,
+    padding: Spacing.lg,
+    gap: Spacing.md,
+  },
+  monthlyHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+  },
+  monthlyTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    flex: 1,
+  },
+  monthlyIconWrap: {
+    width: 30,
+    height: 30,
+    borderRadius: Radii.sm,
+    backgroundColor: Palette.primaryTint,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  monthlyTitle: {
+    ...Typography.sectionTitle,
+    fontSize: 16.5,
+    color: Palette.textPrimary,
+  },
+  monthlyPeriodTag: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: Palette.textMuted,
+  },
+  trendBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
     backgroundColor: Palette.successTint,
-    borderColor: Palette.successBorder,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: Radii.pill,
   },
-  syncFailedCard: {
+  trendBadgeDown: {
     backgroundColor: Palette.dangerTint,
-    borderColor: Palette.dangerBorder,
   },
-  syncActionWrap: {
-    marginTop: Spacing.xs,
+  trendBadgeText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: Palette.success,
   },
-  syncStatusLeft: {
+  monthlyMetricsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  monthlyMetricCol: {
+    flex: 1,
+    gap: 4,
+  },
+  monthlyDivider: {
+    width: 1,
+    height: 40,
+    backgroundColor: Palette.border,
+    marginHorizontal: Spacing.md,
+  },
+  monthlyMetricLabel: {
+    fontSize: 13,
+    fontWeight: '500',
+    color: Palette.textSecondary,
+  },
+  monthlyMetricValue: {
+    fontSize: 22,
+    lineHeight: 28,
+    fontWeight: '800',
+    color: Palette.textPrimary,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.35)',
+    justifyContent: 'flex-start',
+    paddingTop: 72,
+    paddingHorizontal: Spacing.lg,
+  },
+  quickMenuCard: {
+    backgroundColor: Palette.white,
+    borderRadius: Radii.lg,
+    padding: Spacing.md,
+    width: 240,
+    gap: 4,
+  },
+  quickMenuTitle: {
+    ...Typography.caption,
+    color: Palette.textMuted,
+    fontWeight: '700',
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 4,
+    textTransform: 'uppercase',
+  },
+  quickMenuItem: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.md,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 11,
+    borderRadius: Radii.md,
   },
-  syncTextBlock: {
-    flex: 1,
-    gap: 2,
-  },
-  syncTitle: {
-    ...Typography.label,
+  quickMenuLabel: {
+    fontSize: 15,
+    fontWeight: '600',
     color: Palette.textPrimary,
   },
-  syncSubtitle: {
-    ...Typography.caption,
-    color: Palette.textSecondary,
-  },
-  recordsList: {
-    gap: Spacing.md,
-  },
   pressed: {
-    opacity: 0.75,
+    opacity: 0.8,
   },
 });

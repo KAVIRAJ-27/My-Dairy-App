@@ -1,0 +1,400 @@
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import React, { useMemo, useState } from 'react';
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+
+import { AppButton } from '@/components/AppButton';
+import { AppHeader } from '@/components/AppHeader';
+import { ScreenContainer } from '@/components/ScreenContainer';
+import { EmptyState } from '@/components/StateView';
+import { CardShadow, Palette, Radii, Spacing } from '@/constants/theme';
+import { useDairy } from '@/context/DairyContext';
+import { exportMilkRecordsCsv } from '@/services/csvExport';
+import { useRouter } from 'expo-router';
+
+const EXPORT_FIELDS = [
+  'Farmer ID & Date',
+  'Milk Quantity',
+  'Fat, SNF, Protein',
+  'Amount',
+];
+
+export default function ExportRecordsScreen() {
+  const router = useRouter();
+  const { records, dashboard } = useDairy();
+
+  const [includeDemo, setIncludeDemo] = useState(true);
+  const [exporting, setExporting] = useState(false);
+  const [feedback, setFeedback] = useState<{
+    tone: 'success' | 'error' | 'info';
+    text: string;
+  } | null>(null);
+
+  const exportTargetRecords = useMemo(() => {
+    if (includeDemo) {
+      return records;
+    }
+    return records.filter((r) => !r.isDemo);
+  }, [records, includeDemo]);
+
+  const handleDownloadCsv = async (mode: 'save_folder' | 'share_csv' = 'save_folder') => {
+    setFeedback(null);
+    setExporting(true);
+    try {
+      const result = await exportMilkRecordsCsv(exportTargetRecords, mode);
+      if (result.cancelled) {
+        setFeedback({ tone: 'info', text: result.message });
+      } else {
+        setFeedback({ tone: 'success', text: result.message });
+      }
+    } catch (err) {
+      setFeedback({
+        tone: 'error',
+        text: err instanceof Error ? err.message : 'Unable to export CSV file.',
+      });
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  return (
+    <ScreenContainer
+      edges={['top', 'bottom']}
+      header={
+        <AppHeader
+          title="Export Records"
+          variant="white"
+          showBack
+        />
+      }>
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}>
+        {records.length === 0 ? (
+          <EmptyState
+            icon="file-delimited-outline"
+            title="No Records to Export"
+            message="Scan or manually add at least one milk bill before exporting to CSV."
+            actionLabel="Scan Milk Bill"
+            onAction={() => router.replace('/scan-bill')}
+          />
+        ) : (
+          <View style={[styles.card, CardShadow]}>
+            {/* Clean CSV Document Illustration matching reference */}
+            <View style={styles.illustrationWrap}>
+              <View style={styles.docSheet}>
+                <View style={styles.docLinesWrap}>
+                  <View style={styles.docLineShort} />
+                  <View style={styles.docLineLong} />
+                  <View style={styles.docLineLong} />
+                </View>
+                <View style={styles.csvPill}>
+                  <Text style={styles.csvPillText}>CSV</Text>
+                </View>
+              </View>
+            </View>
+
+            <Text style={styles.title}>
+              Download your milk records{'\n'}in CSV format
+            </Text>
+
+            <Text style={styles.countBadgeText}>
+              {exportTargetRecords.length} record(s) selected for export
+            </Text>
+
+            {/* Export Field Checklist */}
+            <View style={styles.checklistWrap}>
+              {EXPORT_FIELDS.map((item) => (
+                <View key={item} style={styles.checkRow}>
+                  <View style={styles.checkCircle}>
+                    <MaterialCommunityIcons
+                      name="check"
+                      size={14}
+                      color={Palette.white}
+                    />
+                  </View>
+                  <Text style={styles.checkLabel}>{item}</Text>
+                </View>
+              ))}
+            </View>
+
+            {/* Optional filter when demo bills coexist with real farmer bills */}
+            {dashboard.demoCount > 0 && dashboard.localSavedCount > 0 ? (
+              <Pressable
+                onPress={() => setIncludeDemo((prev) => !prev)}
+                accessibilityRole="button"
+                style={styles.demoToggleRow}>
+                <MaterialCommunityIcons
+                  name={
+                    includeDemo
+                      ? 'checkbox-marked'
+                      : 'checkbox-blank-outline'
+                  }
+                  size={20}
+                  color={Palette.primary}
+                />
+                <Text style={styles.demoToggleText}>
+                  Include {dashboard.demoCount} sample demo bill(s)
+                </Text>
+              </Pressable>
+            ) : null}
+
+            {/* Feedback Banner */}
+            {feedback ? (
+              <View
+                style={[
+                  styles.feedbackBanner,
+                  feedback.tone === 'success' && styles.feedbackSuccess,
+                  feedback.tone === 'error' && styles.feedbackError,
+                ]}>
+                <MaterialCommunityIcons
+                  name={
+                    feedback.tone === 'success'
+                      ? 'check-circle-outline'
+                      : feedback.tone === 'error'
+                        ? 'alert-circle-outline'
+                        : 'information-outline'
+                  }
+                  size={18}
+                  color={
+                    feedback.tone === 'success'
+                      ? Palette.success
+                      : feedback.tone === 'error'
+                        ? Palette.danger
+                        : Palette.primary
+                  }
+                />
+                <Text
+                  style={[
+                    styles.feedbackText,
+                    {
+                      color:
+                        feedback.tone === 'success'
+                          ? Palette.success
+                          : feedback.tone === 'error'
+                            ? Palette.danger
+                            : Palette.primaryDark,
+                    },
+                  ]}>
+                  {feedback.text}
+                </Text>
+              </View>
+            ) : null}
+
+            {/* Primary Green Download CSV Button */}
+            <View style={styles.actionsWrap}>
+              <AppButton
+                label={exporting ? 'Preparing CSV...' : 'Download CSV'}
+                icon="tray-arrow-down"
+                variant="success"
+                loading={exporting}
+                disabled={exportTargetRecords.length === 0}
+                onPress={() => void handleDownloadCsv('save_folder')}
+              />
+
+              <Pressable
+                onPress={() => void handleDownloadCsv('share_csv')}
+                disabled={exporting || exportTargetRecords.length === 0}
+                accessibilityRole="button"
+                style={({ pressed }) => [styles.shareLink, pressed && styles.pressed]}>
+                <MaterialCommunityIcons
+                  name="share-variant-outline"
+                  size={16}
+                  color={Palette.primary}
+                />
+                <Text style={styles.shareLinkText}>Share CSV via WhatsApp / Email</Text>
+              </Pressable>
+            </View>
+
+            <View style={styles.privacyFooter}>
+              <MaterialCommunityIcons
+                name="lock"
+                size={13}
+                color={Palette.textMuted}
+              />
+              <Text style={styles.privacyText}>Your data is safe and private</Text>
+            </View>
+          </View>
+        )}
+      </ScrollView>
+    </ScreenContainer>
+  );
+}
+
+const styles = StyleSheet.create({
+  scrollContent: {
+    flexGrow: 1,
+    padding: Spacing.lg,
+    justifyContent: 'center',
+  },
+  card: {
+    backgroundColor: Palette.surface,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: Palette.border,
+    padding: Spacing.xxl,
+    alignItems: 'center',
+    gap: Spacing.lg,
+  },
+  illustrationWrap: {
+    width: 112,
+    height: 112,
+    borderRadius: 28,
+    backgroundColor: Palette.surfaceMuted,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  docSheet: {
+    width: 68,
+    height: 80,
+    borderRadius: 12,
+    backgroundColor: '#DCE8F7',
+    borderWidth: 1,
+    borderColor: Palette.borderStrong,
+    justifyContent: 'center',
+    alignItems: 'center',
+    position: 'relative',
+  },
+  docLinesWrap: {
+    width: 44,
+    gap: 6,
+    marginTop: 14,
+  },
+  docLineShort: {
+    height: 4,
+    width: 24,
+    borderRadius: 2,
+    backgroundColor: '#8FB2DF',
+  },
+  docLineLong: {
+    height: 4,
+    width: '100%',
+    borderRadius: 2,
+    backgroundColor: '#A6C4EA',
+  },
+  csvPill: {
+    position: 'absolute',
+    top: 12,
+    left: -10,
+    backgroundColor: Palette.success,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: Radii.sm,
+  },
+  csvPillText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: Palette.white,
+    letterSpacing: 0.5,
+  },
+  title: {
+    fontSize: 20,
+    lineHeight: 27,
+    fontWeight: '700',
+    color: Palette.textPrimary,
+    textAlign: 'center',
+  },
+  countBadgeText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: Palette.primary,
+    backgroundColor: Palette.primaryTint,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: Radii.pill,
+  },
+  checklistWrap: {
+    width: '100%',
+    maxWidth: 260,
+    gap: Spacing.md,
+  },
+  checkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+  },
+  checkCircle: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: Palette.success,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  checkLabel: {
+    fontSize: 15.5,
+    fontWeight: '600',
+    color: Palette.textPrimary,
+  },
+  demoToggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    paddingVertical: 4,
+  },
+  demoToggleText: {
+    fontSize: 13.5,
+    fontWeight: '600',
+    color: Palette.textSecondary,
+  },
+  feedbackBanner: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    backgroundColor: Palette.primaryTint,
+    borderRadius: Radii.md,
+    borderWidth: 1,
+    borderColor: Palette.primaryTintBorder,
+    padding: Spacing.md,
+  },
+  feedbackSuccess: {
+    backgroundColor: Palette.successTint,
+    borderColor: Palette.successBorder,
+  },
+  feedbackError: {
+    backgroundColor: Palette.dangerTint,
+    borderColor: Palette.dangerBorder,
+  },
+  feedbackText: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '600',
+    lineHeight: 18,
+  },
+  actionsWrap: {
+    width: '100%',
+    gap: Spacing.sm,
+    alignItems: 'stretch',
+  },
+  shareLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 8,
+  },
+  shareLinkText: {
+    fontSize: 13.5,
+    fontWeight: '600',
+    color: Palette.primary,
+  },
+  privacyFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  privacyText: {
+    fontSize: 12.5,
+    fontWeight: '500',
+    color: Palette.textMuted,
+  },
+  pressed: {
+    opacity: 0.78,
+  },
+});
