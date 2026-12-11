@@ -33,9 +33,27 @@ yarn-error.*
 .DS_Store
 *.pem
 
-# local env files
+# local env files & secrets
 .env
-.env*.local
+.env.local
+.env.*
+!.env.example
+.supabase/
+*secret*.json
+*credentials*.json
+client_secret*.json
+service-account*.json
+
+# local sqlite / database files
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# build / export folders
+build/
+.expo-verify-export/
 
 # typescript
 *.tsbuildinfo
