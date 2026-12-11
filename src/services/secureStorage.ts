@@ -11,8 +11,21 @@ const SECURE_STORE_OPTIONS: SecureStore.SecureStoreOptions = {
 // full Supabase session JWTs + Google user metadata to persist safely.
 const CHUNK_SIZE = 1800;
 
-// In-memory store on web/SSR so tokens are never written to unencrypted localStorage.
+// Fallback memory store during SSR/Node static rendering; on browser tabs we use
+// sessionStorage so PKCE code verifiers survive Google OAuth redirects without
+// leaving tokens persisted across closed browser sessions.
 const webMemoryStorage = new Map<string, string>();
+
+function getBrowserSessionStorage(): Storage | null {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') {
+    return null;
+  }
+  try {
+    return window.sessionStorage ?? null;
+  } catch {
+    return null;
+  }
+}
 
 function sanitizeKey(key: string): string {
   return key.replace(/[^a-zA-Z0-9._-]/g, '_');
@@ -57,6 +70,10 @@ export const supabaseSecureStorage: SupportedStorage = {
     const safeKey = sanitizeKey(key);
     const nativeAvailable = await isNativeSecureStoreAvailable();
     if (!nativeAvailable) {
+      const browserStore = getBrowserSessionStorage();
+      if (browserStore) {
+        return browserStore.getItem(safeKey);
+      }
       return webMemoryStorage.get(safeKey) ?? null;
     }
 
@@ -93,7 +110,12 @@ export const supabaseSecureStorage: SupportedStorage = {
     const safeKey = sanitizeKey(key);
     const nativeAvailable = await isNativeSecureStoreAvailable();
     if (!nativeAvailable) {
-      webMemoryStorage.set(safeKey, value);
+      const browserStore = getBrowserSessionStorage();
+      if (browserStore) {
+        browserStore.setItem(safeKey, value);
+      } else {
+        webMemoryStorage.set(safeKey, value);
+      }
       return;
     }
 
@@ -127,6 +149,10 @@ export const supabaseSecureStorage: SupportedStorage = {
   async removeItem(key: string): Promise<void> {
     const safeKey = sanitizeKey(key);
     webMemoryStorage.delete(safeKey);
+    const browserStore = getBrowserSessionStorage();
+    if (browserStore) {
+      browserStore.removeItem(safeKey);
+    }
 
     const nativeAvailable = await isNativeSecureStoreAvailable();
     if (!nativeAvailable) {

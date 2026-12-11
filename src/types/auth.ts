@@ -14,6 +14,6 @@ export type AuthOperationStatus =
   | 'error';
 
 export interface AuthActionResult {
-  status: 'success' | 'cancelled' | 'error';
+  status: 'success' | 'cancelled' | 'error' | 'redirecting';
   message?: string;
 }

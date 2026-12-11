@@ -45,7 +45,13 @@ import type {
   MilkShift,
   MilkType,
 } from '@/types/dairy';
-import type { FieldConfidence, OcrConfidenceMap, OcrFieldKey } from '@/types/ocr';
+import type {
+  ConfidenceTier,
+  FieldConfidence,
+  OcrConfidenceMap,
+  OcrFieldKey,
+  OcrTierMap,
+} from '@/types/ocr';
 
 interface FormErrors {
   billNumber?: string;
@@ -91,10 +97,47 @@ function buildConfidenceMap(draft: PendingScanDraft | null): OcrConfidenceMap {
   };
 }
 
+function buildTierMap(draft: PendingScanDraft | null): OcrTierMap {
+  if (!draft?.extraction) {
+    return {};
+  }
+  const ex = draft.extraction;
+  const pickTier = (
+    f?: { confidence: FieldConfidence; confidenceTier?: ConfidenceTier }
+  ): ConfidenceTier | undefined => {
+    if (!f) return undefined;
+    if (f.confidenceTier) return f.confidenceTier;
+    return f.confidence === 'high'
+      ? 'high'
+      : f.confidence === 'uncertain'
+        ? 'medium'
+        : 'missing';
+  };
+
+  return {
+    farmerName: pickTier(ex.farmerName),
+    farmerCode: pickTier(ex.farmerCode),
+    societyName: pickTier(ex.societyName),
+    billNumber: pickTier(ex.billNumber),
+    collectionDate: pickTier(ex.collectionDate),
+    shift: pickTier(ex.shift),
+    milkType: pickTier(ex.milkType),
+    quantityLiters: pickTier(ex.quantityLiters),
+    fatPercent: pickTier(ex.fatPercent),
+    snfPercent: pickTier(ex.snfPercent),
+    proteinPercent: pickTier(ex.proteinPercent),
+    waterStatus: pickTier(ex.waterStatus),
+    ratePerLiter: pickTier(ex.ratePerLiter),
+    totalAmount: pickTier(ex.totalAmount),
+  };
+}
+
 interface SummaryFieldRowProps {
   label: string;
   value: string;
   badge?: 'missing' | 'uncertain';
+  tier?: ConfidenceTier;
+  optionalField?: boolean;
   highlightValue?: boolean;
   onPress?: () => void;
 }
@@ -103,6 +146,8 @@ function SummaryFieldRow({
   label,
   value,
   badge,
+  tier,
+  optionalField = false,
   highlightValue = false,
   onPress,
 }: SummaryFieldRowProps) {
@@ -114,7 +159,9 @@ function SummaryFieldRow({
       disabled={!onPress}
       style={({ pressed }) => [
         styles.summaryRow,
-        badge ? styles.summaryRowAttention : null,
+        badge || tier === 'low' || tier === 'medium'
+          ? styles.summaryRowAttention
+          : null,
         pressed && onPress && styles.summaryRowPressed,
       ]}>
       <Text style={styles.summaryLabel}>{label}</Text>
@@ -127,11 +174,19 @@ function SummaryFieldRow({
             isMissing && styles.summaryValueEmpty,
           ]}
           numberOfLines={2}>
-          {isMissing ? 'Missing — tap Edit' : value}
+          {isMissing
+            ? optionalField
+              ? 'Not printed on bill'
+              : 'Not found — tap Edit'
+            : value}
         </Text>
-        {badge === 'uncertain' ? (
+        {tier === 'low' ? (
+          <View style={[styles.rowWarningPill, styles.rowLowPill]}>
+            <Text style={[styles.rowWarningText, styles.rowLowText]}>Low OCR</Text>
+          </View>
+        ) : badge === 'uncertain' || tier === 'medium' ? (
           <View style={styles.rowWarningPill}>
-            <Text style={styles.rowWarningText}>Check OCR</Text>
+            <Text style={styles.rowWarningText}>Verify</Text>
           </View>
         ) : badge === 'missing' ? (
           <View style={styles.rowWarningPill}>
@@ -176,6 +231,19 @@ function ReviewBillForm({
   const extraction = scanDraft?.extraction ?? null;
   const isOcrMode = Boolean(scanDraft);
   const confidenceMap = buildConfidenceMap(scanDraft);
+  const tierMap = buildTierMap(scanDraft);
+  const [manuallyEditedFields, setManuallyEditedFields] = useState<Set<OcrFieldKey>>(
+    () => new Set()
+  );
+
+  const markFieldEdited = (key: OcrFieldKey) => {
+    setManuallyEditedFields((prev) => {
+      if (prev.has(key)) return prev;
+      const next = new Set(prev);
+      next.add(key);
+      return next;
+    });
+  };
 
   const [billNumber, setBillNumber] = useState(
     existingRecord
@@ -333,6 +401,10 @@ function ReviewBillForm({
     currentVal: string
   ): 'missing' | 'uncertain' | undefined => {
     if (!isOcrMode) return undefined;
+    // Never flag a field as needing OCR check once the farmer has manually corrected it.
+    if (manuallyEditedFields.has(key) && currentVal.trim()) {
+      return undefined;
+    }
     const conf: FieldConfidence | undefined = confidenceMap[key];
     if (!currentVal.trim() && (conf === 'missing' || !conf)) {
       return 'missing';
@@ -341,6 +413,17 @@ function ReviewBillForm({
       return 'uncertain';
     }
     return undefined;
+  };
+
+  const getFieldTier = (
+    key: OcrFieldKey,
+    currentVal: string
+  ): ConfidenceTier | undefined => {
+    if (!isOcrMode) return undefined;
+    if (manuallyEditedFields.has(key) && currentVal.trim()) {
+      return 'high';
+    }
+    return tierMap[key];
   };
 
   const hasAnyUncertainOrMissing =
@@ -358,19 +441,13 @@ function ReviewBillForm({
   const validateForm = (): boolean => {
     const nextErrors: FormErrors = {};
 
-    if (!billNumber.trim()) {
-      nextErrors.billNumber = 'Bill number is required.';
-    }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(collectionDate.trim())) {
       nextErrors.collectionDate = 'Use YYYY-MM-DD format (e.g. 2026-12-08).';
-    }
-    if (!societyName.trim()) {
-      nextErrors.societyName = 'Society name is required.';
     }
 
     const qty = Number(quantityLiters);
     if (!quantityLiters.trim() || !Number.isFinite(qty) || qty <= 0 || qty > 5000) {
-      nextErrors.quantityLiters = 'Enter milk quantity between 0.1 and 5000 L.';
+      nextErrors.quantityLiters = 'Enter milk quantity between 0.05 and 5000 L.';
     }
 
     const fat = Number(fatPercent);
@@ -433,13 +510,13 @@ function ReviewBillForm({
         id: existingRecord?.id,
         cloudId: existingRecord?.cloudId ?? undefined,
         userId: ownerUserId,
-        billNumber,
-        collectionDate,
+        billNumber: billNumber.trim(),
+        collectionDate: collectionDate.trim(),
         shift,
         milkType,
-        societyName,
+        societyName: societyName.trim() || profile.societyName,
         farmerName: farmerName.trim(),
-        farmerCode: farmerCode.trim() || profile.farmerCode,
+        farmerCode: farmerCode.trim(),
         quantityLiters: Number(quantityLiters),
         fatPercent: Number(fatPercent),
         snfPercent: Number(snfPercent),
@@ -615,6 +692,37 @@ function ReviewBillForm({
           </View>
         ) : null}
 
+        {isOcrMode && extraction?.detectedFormatLabel ? (
+          <View
+            style={[
+              styles.formatPill,
+              extraction.isLikelyDairyBill === false && styles.formatPillWarn,
+            ]}>
+            <MaterialCommunityIcons
+              name={
+                extraction.isLikelyDairyBill === false
+                  ? 'alert-decagram-outline'
+                  : 'receipt-text-check-outline'
+              }
+              size={16}
+              color={
+                extraction.isLikelyDairyBill === false
+                  ? Palette.danger
+                  : Palette.primary
+              }
+            />
+            <Text
+              style={[
+                styles.formatPillText,
+                extraction.isLikelyDairyBill === false && {
+                  color: Palette.danger,
+                },
+              ]}>
+              Format: {extraction.detectedFormatLabel}
+            </Text>
+          </View>
+        ) : null}
+
         {extraction?.warnings.map((warning) => (
           <View key={warning} style={styles.warningPillBanner}>
             <MaterialCommunityIcons
@@ -633,13 +741,25 @@ function ReviewBillForm({
               <SummaryFieldRow
                 label="Farmer ID"
                 value={farmerCode}
+                optionalField
+                tier={getFieldTier('farmerCode', farmerCode)}
                 badge={getAttentionBadge('farmerCode', farmerCode)}
                 onPress={() => setIsEditing(true)}
               />
               <SummaryFieldRow
                 label="Farmer Name"
                 value={farmerName}
+                optionalField
+                tier={getFieldTier('farmerName', farmerName)}
                 badge={getAttentionBadge('farmerName', farmerName)}
+                onPress={() => setIsEditing(true)}
+              />
+              <SummaryFieldRow
+                label="Society"
+                value={societyName}
+                optionalField
+                tier={getFieldTier('societyName', societyName)}
+                badge={getAttentionBadge('societyName', societyName)}
                 onPress={() => setIsEditing(true)}
               />
               <SummaryFieldRow
@@ -649,14 +769,18 @@ function ReviewBillForm({
                     ? formatShortDate(collectionDate.trim())
                     : ''
                 }
+                tier={getFieldTier('collectionDate', collectionDate)}
                 badge={getAttentionBadge('collectionDate', collectionDate)}
                 onPress={() => setIsEditing(true)}
               />
               <SummaryFieldRow
                 label="Session"
                 value={`${shift} (${milkType})`}
+                tier={getFieldTier('shift', shift)}
                 badge={
-                  isOcrMode && confidenceMap.shift !== 'high'
+                  isOcrMode &&
+                  !manuallyEditedFields.has('shift') &&
+                  confidenceMap.shift !== 'high'
                     ? 'uncertain'
                     : undefined
                 }
@@ -665,6 +789,8 @@ function ReviewBillForm({
               <SummaryFieldRow
                 label="Bill No."
                 value={billNumber}
+                optionalField
+                tier={getFieldTier('billNumber', billNumber)}
                 badge={getAttentionBadge('billNumber', billNumber)}
                 onPress={() => setIsEditing(true)}
               />
@@ -677,18 +803,21 @@ function ReviewBillForm({
                 label="Quantity"
                 value={quantityLiters.trim() ? `${quantityLiters.trim()} L` : ''}
                 highlightValue
+                tier={getFieldTier('quantityLiters', quantityLiters)}
                 badge={getAttentionBadge('quantityLiters', quantityLiters)}
                 onPress={() => setIsEditing(true)}
               />
               <SummaryFieldRow
                 label="Fat"
                 value={fatPercent.trim() ? `${fatPercent.trim()} %` : ''}
+                tier={getFieldTier('fatPercent', fatPercent)}
                 badge={getAttentionBadge('fatPercent', fatPercent)}
                 onPress={() => setIsEditing(true)}
               />
               <SummaryFieldRow
                 label="SNF"
                 value={snfPercent.trim() ? `${snfPercent.trim()} %` : ''}
+                tier={getFieldTier('snfPercent', snfPercent)}
                 badge={getAttentionBadge('snfPercent', snfPercent)}
                 onPress={() => setIsEditing(true)}
               />
@@ -697,9 +826,12 @@ function ReviewBillForm({
                 value={
                   proteinPercent.trim()
                     ? `${proteinPercent.trim()} %`
-                    : 'Not printed'
+                    : ''
                 }
+                optionalField
+                tier={getFieldTier('proteinPercent', proteinPercent)}
                 badge={
+                  !manuallyEditedFields.has('proteinPercent') &&
                   confidenceMap.proteinPercent === 'uncertain'
                     ? 'uncertain'
                     : undefined
@@ -708,7 +840,9 @@ function ReviewBillForm({
               />
               <SummaryFieldRow
                 label="Water"
-                value={waterValue.trim() ? waterValue.trim() : 'Not printed'}
+                value={waterValue.trim()}
+                optionalField
+                tier={getFieldTier('waterStatus', waterValue)}
                 onPress={() => setIsEditing(true)}
               />
             </View>
@@ -721,9 +855,12 @@ function ReviewBillForm({
                 value={
                   ratePerLiter.trim()
                     ? `${profile.currencySymbol} ${ratePerLiter.trim()} / L`
-                    : 'Not printed'
+                    : ''
                 }
+                optionalField
+                tier={getFieldTier('ratePerLiter', ratePerLiter)}
                 badge={
+                  !manuallyEditedFields.has('ratePerLiter') &&
                   confidenceMap.ratePerLiter === 'uncertain'
                     ? 'uncertain'
                     : undefined
@@ -738,6 +875,7 @@ function ReviewBillForm({
                     : ''
                 }
                 highlightValue
+                tier={getFieldTier('totalAmount', totalAmount)}
                 badge={getAttentionBadge('totalAmount', totalAmount)}
                 onPress={() => setIsEditing(true)}
               />
@@ -754,7 +892,10 @@ function ReviewBillForm({
                   <FormField
                     label="Farmer ID"
                     value={farmerCode}
-                    onChangeText={setFarmerCode}
+                    onChangeText={(t) => {
+                      markFieldEdited('farmerCode');
+                      setFarmerCode(t);
+                    }}
                     placeholder="F1025"
                     attentionBadge={getAttentionBadge('farmerCode', farmerCode)}
                   />
@@ -763,7 +904,10 @@ function ReviewBillForm({
                   <FormField
                     label="Bill Date (YYYY-MM-DD)"
                     value={collectionDate}
-                    onChangeText={setCollectionDate}
+                    onChangeText={(t) => {
+                      markFieldEdited('collectionDate');
+                      setCollectionDate(t);
+                    }}
                     placeholder="2026-12-08"
                     error={errors.collectionDate}
                     attentionBadge={getAttentionBadge('collectionDate', collectionDate)}
@@ -772,9 +916,12 @@ function ReviewBillForm({
               </View>
 
               <FormField
-                label="Farmer Name"
+                label="Farmer Name (Optional)"
                 value={farmerName}
-                onChangeText={setFarmerName}
+                onChangeText={(t) => {
+                  markFieldEdited('farmerName');
+                  setFarmerName(t);
+                }}
                 placeholder="Farmer name"
                 attentionBadge={getAttentionBadge('farmerName', farmerName)}
               />
@@ -782,19 +929,25 @@ function ReviewBillForm({
               <View style={styles.rowFields}>
                 <View style={styles.halfField}>
                   <FormField
-                    label="Bill Number"
+                    label="Bill / Record No. (Optional)"
                     value={billNumber}
-                    onChangeText={setBillNumber}
-                    placeholder="BILL-261208"
+                    onChangeText={(t) => {
+                      markFieldEdited('billNumber');
+                      setBillNumber(t);
+                    }}
+                    placeholder="If printed"
                     error={errors.billNumber}
                     attentionBadge={getAttentionBadge('billNumber', billNumber)}
                   />
                 </View>
                 <View style={styles.halfField}>
                   <FormField
-                    label="Society Name"
+                    label="Society / DCS Name"
                     value={societyName}
-                    onChangeText={setSocietyName}
+                    onChangeText={(t) => {
+                      markFieldEdited('societyName');
+                      setSocietyName(t);
+                    }}
                     placeholder="Society name"
                     error={errors.societyName}
                     attentionBadge={getAttentionBadge('societyName', societyName)}
@@ -809,7 +962,10 @@ function ReviewBillForm({
                   return (
                     <Pressable
                       key={option}
-                      onPress={() => setShift(option)}
+                      onPress={() => {
+                        markFieldEdited('shift');
+                        setShift(option);
+                      }}
                       accessibilityRole="button"
                       style={[
                         styles.choiceChip,
@@ -834,7 +990,10 @@ function ReviewBillForm({
                   return (
                     <Pressable
                       key={option}
-                      onPress={() => setMilkType(option)}
+                      onPress={() => {
+                        markFieldEdited('milkType');
+                        setMilkType(option);
+                      }}
                       accessibilityRole="button"
                       style={[
                         styles.choiceChip,
@@ -861,7 +1020,10 @@ function ReviewBillForm({
                   <FormField
                     label="Milk Quantity"
                     value={quantityLiters}
-                    onChangeText={setQuantityLiters}
+                    onChangeText={(t) => {
+                      markFieldEdited('quantityLiters');
+                      setQuantityLiters(t);
+                    }}
                     placeholder="5.0"
                     unit="L"
                     keyboardType="decimal-pad"
@@ -873,16 +1035,15 @@ function ReviewBillForm({
                   <FormField
                     label="Rate (If Printed)"
                     value={ratePerLiter}
-                    onChangeText={setRatePerLiter}
+                    onChangeText={(t) => {
+                      markFieldEdited('ratePerLiter');
+                      setRatePerLiter(t);
+                    }}
                     placeholder="Optional"
                     unit={`${profile.currencySymbol}/L`}
                     keyboardType="decimal-pad"
                     error={errors.ratePerLiter}
-                    attentionBadge={
-                      confidenceMap.ratePerLiter === 'uncertain'
-                        ? 'uncertain'
-                        : undefined
-                    }
+                    attentionBadge={getAttentionBadge('ratePerLiter', ratePerLiter)}
                   />
                 </View>
               </View>
@@ -892,7 +1053,10 @@ function ReviewBillForm({
                   <FormField
                     label="Fat"
                     value={fatPercent}
-                    onChangeText={setFatPercent}
+                    onChangeText={(t) => {
+                      markFieldEdited('fatPercent');
+                      setFatPercent(t);
+                    }}
                     placeholder="4.5"
                     unit="%"
                     keyboardType="decimal-pad"
@@ -904,7 +1068,10 @@ function ReviewBillForm({
                   <FormField
                     label="SNF"
                     value={snfPercent}
-                    onChangeText={setSnfPercent}
+                    onChangeText={(t) => {
+                      markFieldEdited('snfPercent');
+                      setSnfPercent(t);
+                    }}
                     placeholder="8.6"
                     unit="%"
                     keyboardType="decimal-pad"
@@ -919,12 +1086,16 @@ function ReviewBillForm({
                   <FormField
                     label="Protein (Optional)"
                     value={proteinPercent}
-                    onChangeText={setProteinPercent}
+                    onChangeText={(t) => {
+                      markFieldEdited('proteinPercent');
+                      setProteinPercent(t);
+                    }}
                     placeholder="If printed"
                     unit="%"
                     keyboardType="decimal-pad"
                     error={errors.proteinPercent}
                     attentionBadge={
+                      !manuallyEditedFields.has('proteinPercent') &&
                       confidenceMap.proteinPercent === 'uncertain'
                         ? 'uncertain'
                         : undefined
@@ -935,7 +1106,10 @@ function ReviewBillForm({
                   <FormField
                     label="Water (If Printed)"
                     value={waterValue}
-                    onChangeText={setWaterValue}
+                    onChangeText={(t) => {
+                      markFieldEdited('waterStatus');
+                      setWaterValue(t);
+                    }}
                     placeholder="Nil or %"
                   />
                 </View>
@@ -944,7 +1118,10 @@ function ReviewBillForm({
               <FormField
                 label="Amount"
                 value={totalAmount}
-                onChangeText={setTotalAmount}
+                onChangeText={(t) => {
+                  markFieldEdited('totalAmount');
+                  setTotalAmount(t);
+                }}
                 placeholder="98.00"
                 unit={profile.currencySymbol}
                 keyboardType="decimal-pad"
@@ -1434,6 +1611,33 @@ const styles = StyleSheet.create({
     fontSize: 10.5,
     fontWeight: '700',
     color: Palette.warning,
+  },
+  rowLowPill: {
+    backgroundColor: Palette.dangerTint,
+  },
+  rowLowText: {
+    color: Palette.danger,
+  },
+  formatPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 6,
+    backgroundColor: Palette.primaryTint,
+    borderWidth: 1,
+    borderColor: Palette.primaryTintBorder,
+    borderRadius: Radii.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+  },
+  formatPillWarn: {
+    backgroundColor: Palette.dangerTint,
+    borderColor: Palette.dangerBorder,
+  },
+  formatPillText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: Palette.primaryDark,
   },
   sheetDivider: {
     height: 1,

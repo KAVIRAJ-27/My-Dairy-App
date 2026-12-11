@@ -9,6 +9,7 @@ import React, { useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Linking,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -52,9 +53,11 @@ export default function ScanBillScreen() {
   const [isCapturing, setIsCapturing] = useState(false);
   const [isAdjusting, setIsAdjusting] = useState(false);
   const [isExtractingOcr, setIsExtractingOcr] = useState(false);
+  const [ocrProgressText, setOcrProgressText] = useState('Reading printed milk bill (OCR)...');
   const [scanError, setScanError] = useState<string | null>(null);
 
   const ocrSupported = isOnDeviceOcrAvailable();
+  const isWeb = Platform.OS === 'web';
 
   const handleCancel = () => {
     if (router.canGoBack()) {
@@ -217,10 +220,15 @@ export default function ScanBillScreen() {
     }
 
     setScanError(null);
+    setOcrProgressText('Preparing image for reading...');
     setIsExtractingOcr(true);
     try {
       const savedImageUri = await ensurePersistedImage();
-      const extraction = await runOnDeviceBillOcr(savedImageUri, capturedMimeType);
+      const extraction = await runOnDeviceBillOcr(
+        savedImageUri,
+        capturedMimeType,
+        (stage) => setOcrProgressText(stage)
+      );
 
       const draftId = createPendingScanDraft({
         localImageUri: savedImageUri,
@@ -309,7 +317,7 @@ export default function ScanBillScreen() {
                   <Text style={styles.ocrOverlayText}>
                     {isAdjusting
                       ? 'Rotating image...'
-                      : 'Reading printed milk bill (OCR)...'}
+                      : ocrProgressText}
                   </Text>
                 </View>
               ) : null}
@@ -338,12 +346,16 @@ export default function ScanBillScreen() {
           <View style={styles.actionsStack}>
             <AppButton
               label={
-                isExtractingOcr ? 'Extracting Bill Text...' : 'Extract Bill Details (OCR)'
+                !ocrSupported
+                  ? 'On-Device OCR Runs on Android APK Only'
+                  : isExtractingOcr
+                    ? 'Extracting Bill Text...'
+                    : 'Extract Bill Details (OCR)'
               }
               icon="text-recognition"
               variant="success"
               loading={isExtractingOcr}
-              disabled={isAdjusting}
+              disabled={!ocrSupported || isAdjusting}
               onPress={() => void handleRunOcrAndReview()}
             />
 
@@ -417,30 +429,34 @@ export default function ScanBillScreen() {
               />
             </View>
             <Text style={styles.permissionTitle}>
-              {permanentlyDenied
-                ? 'Camera Access Denied'
-                : 'Allow Camera to Scan Milk Bills'}
+              {isWeb
+                ? 'Browser Bill Upload'
+                : permanentlyDenied
+                  ? 'Camera Access Denied'
+                  : 'Allow Camera to Scan Milk Bills'}
             </Text>
             <Text style={styles.permissionMessage}>
-              {permanentlyDenied
-                ? 'Camera access was disabled for My Dairy. Open Android Settings to enable Camera, or pick an existing bill photo from your gallery.'
-                : 'My Dairy uses your phone camera only to scan milk society slips and store verified records locally.'}
+              {isWeb
+                ? 'In a laptop or desktop browser, pick an existing milk bill photo from your computer or enter bill details manually. Live camera OCR runs on the Android APK.'
+                : permanentlyDenied
+                  ? 'Camera access was disabled for My Dairy. Open Android Settings to enable Camera, or pick an existing bill photo from your gallery.'
+                  : 'My Dairy uses your phone camera only to scan milk society slips and store verified records locally.'}
             </Text>
 
             <View style={styles.permissionActions}>
-              {permanentlyDenied ? (
+              {!isWeb && permanentlyDenied ? (
                 <AppButton
                   label="Open App Settings"
                   icon="cog-outline"
                   onPress={() => void Linking.openSettings()}
                 />
-              ) : (
+              ) : !isWeb ? (
                 <AppButton
                   label="Allow Camera Access"
                   icon="camera-outline"
                   onPress={() => void requestCameraPermission()}
                 />
-              )}
+              ) : null}
               <AppButton
                 label="Choose Photo from Gallery"
                 icon="image-multiple-outline"

@@ -1,6 +1,7 @@
 import type { Session, User } from '@supabase/supabase-js';
 import * as AuthSession from 'expo-auth-session';
 import * as WebBrowser from 'expo-web-browser';
+import { Platform } from 'react-native';
 
 import { getSupabaseConfigStatus, supabase } from '@/services/supabase';
 import type { AuthActionResult, SupabaseFarmerUser } from '@/types/auth';
@@ -23,7 +24,20 @@ const completedCallbackExchanges = new Map<
   { result: CallbackCompletionResult; timestamp: number }
 >();
 
+const GITHUB_PAGES_BASE_PATH = '/My-Dairy-App';
+
 export function getSupabaseRedirectUri(): string {
+  if (Platform.OS === 'web') {
+    if (typeof window !== 'undefined' && window.location?.origin) {
+      const pathname = window.location.pathname || '';
+      const base = pathname.startsWith(GITHUB_PAGES_BASE_PATH)
+        ? GITHUB_PAGES_BASE_PATH
+        : '';
+      return `${window.location.origin}${base}/auth/callback`;
+    }
+    return `https://kaviraj-27.github.io${GITHUB_PAGES_BASE_PATH}/auth/callback`;
+  }
+
   return AuthSession.makeRedirectUri({
     scheme: 'mydairyapp',
     path: 'auth/callback',
@@ -244,6 +258,42 @@ export async function signInWithGoogleSupabase(): Promise<{
 
   try {
     const redirectTo = getSupabaseRedirectUri();
+
+    if (Platform.OS === 'web') {
+      const { data, error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo,
+          queryParams: {
+            access_type: 'offline',
+            prompt: 'select_account',
+          },
+        },
+      });
+
+      if (error || !data?.url) {
+        return {
+          result: {
+            status: 'error',
+            message: error?.message ?? 'Could not start Google sign-in with Supabase.',
+          },
+          session: null,
+        };
+      }
+
+      if (typeof window !== 'undefined' && data.url) {
+        window.location.assign(data.url);
+      }
+
+      return {
+        result: {
+          status: 'redirecting',
+          message: 'Redirecting to Google Sign-In...',
+        },
+        session: null,
+      };
+    }
+
     const { data, error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {

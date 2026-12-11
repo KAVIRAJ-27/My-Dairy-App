@@ -1,9 +1,12 @@
 import * as Crypto from 'expo-crypto';
-import * as SQLite from 'expo-sqlite';
 import { Platform } from 'react-native';
 
 import { DEMO_MILK_RECORDS, DEMO_PROFILE } from '@/constants/demoData';
 import { deleteLocalBillImage } from '@/services/imageStorage';
+import {
+  openDatabaseHandle,
+  type SqliteDatabaseHandle,
+} from '@/services/sqliteClient';
 import type {
   BillSyncStatus,
   EntrySource,
@@ -89,7 +92,7 @@ interface MetaRow {
   value: string;
 }
 
-let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
+let dbPromise: Promise<SqliteDatabaseHandle> | null = null;
 
 // Web fallback memory store so web preview works without COOP/COEP WASM headers,
 // while Android and iOS use real expo-sqlite persistence.
@@ -189,15 +192,15 @@ function isRecordVisibleToFarmer(
   return activeUserId !== null && record.userId === activeUserId;
 }
 
-async function getDatabase(): Promise<SQLite.SQLiteDatabase> {
+async function getDatabase(): Promise<SqliteDatabaseHandle> {
   if (!dbPromise) {
-    dbPromise = SQLite.openDatabaseAsync(DB_NAME);
+    dbPromise = openDatabaseHandle(DB_NAME);
   }
   return dbPromise;
 }
 
 async function insertRecordSql(
-  db: SQLite.SQLiteDatabase,
+  db: SqliteDatabaseHandle,
   record: MilkBillRecord
 ): Promise<void> {
   await db.runAsync(
@@ -238,7 +241,7 @@ async function insertRecordSql(
   );
 }
 
-async function ensureSchemaMigrations(db: SQLite.SQLiteDatabase): Promise<void> {
+async function ensureSchemaMigrations(db: SqliteDatabaseHandle): Promise<void> {
   const profileCols = await db.getAllAsync<TableColumnInfo>(
     'PRAGMA table_info(farmer_profile)'
   );

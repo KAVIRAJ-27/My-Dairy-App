@@ -221,6 +221,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return result;
     }
 
+    if (result.status === 'redirecting') {
+      setStatusMessage(result.message ?? 'Redirecting to Google Sign-In...');
+      return result;
+    }
+
     if (result.status === 'cancelled') {
       setAuthStatus('cancelled');
       setStatusMessage(result.message ?? 'Google Sign-In was cancelled.');

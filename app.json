@@ -68,6 +68,7 @@
       ]
     ],
     "experiments": {
+      "baseUrl": "/My-Dairy-App",
       "typedRoutes": true,
       "reactCompiler": true
     },

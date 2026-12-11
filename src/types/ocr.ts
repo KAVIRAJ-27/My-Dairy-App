@@ -2,9 +2,25 @@ import type { MilkShift, MilkType } from '@/types/dairy';
 
 export type FieldConfidence = 'high' | 'uncertain' | 'missing';
 
+export type ConfidenceTier = 'high' | 'medium' | 'low' | 'missing';
+
+export type ValidationStatus = 'valid' | 'needs_review' | 'invalid' | 'missing';
+
+export type BillFormatFamily =
+  | 'amul_amcs'
+  | 'dcs_collection_slip'
+  | 'mobile_amcu'
+  | 'generic_dairy'
+  | 'non_dairy_or_unknown';
+
 export interface ExtractedField<T> {
   value: T | null;
   confidence: FieldConfidence;
+  confidenceTier?: ConfidenceTier;
+  score?: number; // 0..100
+  rawText?: string | null;
+  sourceBlockIndex?: number | null;
+  validationStatus?: ValidationStatus;
 }
 
 export interface OcrBillExtraction {
@@ -25,6 +41,12 @@ export interface OcrBillExtraction {
   rawText: string;
   recognizedLineCount: number;
   warnings: string[];
+  detectedFormat?: BillFormatFamily;
+  detectedFormatLabel?: string;
+  formatConfidence?: number;
+  isLikelyDairyBill?: boolean;
+  multiReceiptCount?: number;
+  preprocessingApplied?: string[];
 }
 
 export type OcrFieldKey =
@@ -44,3 +66,4 @@ export type OcrFieldKey =
   | 'totalAmount';
 
 export type OcrConfidenceMap = Partial<Record<OcrFieldKey, FieldConfidence>>;
+export type OcrTierMap = Partial<Record<OcrFieldKey, ConfidenceTier>>;
