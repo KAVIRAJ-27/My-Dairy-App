@@ -32,6 +32,7 @@ import {
   TouchTargets,
   Typography,
 } from '@/constants/theme';
+import { useLanguage } from '@/context/LanguageContext';
 import {
   persistBillImageLocally,
   validateSupportedBillImage,
@@ -41,6 +42,7 @@ import { createPendingScanDraft } from '@/services/scanDraftStore';
 
 export default function ScanBillScreen() {
   const router = useRouter();
+  const { t } = useLanguage();
   const cameraRef = useRef<CameraView | null>(null);
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
 
@@ -53,11 +55,19 @@ export default function ScanBillScreen() {
   const [isCapturing, setIsCapturing] = useState(false);
   const [isAdjusting, setIsAdjusting] = useState(false);
   const [isExtractingOcr, setIsExtractingOcr] = useState(false);
-  const [ocrProgressText, setOcrProgressText] = useState('Reading printed milk bill (OCR)...');
+  const [ocrProgressText, setOcrProgressText] = useState<string | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
 
   const ocrSupported = isOnDeviceOcrAvailable();
   const isWeb = Platform.OS === 'web';
+
+  const translateOcrStage = (stage: string): string => {
+    if (stage === 'Preparing image for reading...') return t.scan.progressPreparing;
+    if (stage === 'Reading printed bill text (Pass 1)...') return t.scan.progressPass1;
+    if (stage === 'Refining bill focus and retrying...') return t.scan.progressRefining;
+    if (stage === 'Checking alternate orientation...') return t.scan.progressRotating;
+    return t.scan.progressReadingDefault;
+  };
 
   const handleCancel = () => {
     if (router.canGoBack()) {
@@ -79,7 +89,7 @@ export default function ScanBillScreen() {
         quality: 0.9,
       });
       if (!photo?.uri) {
-        setScanError('Camera did not return a photo. Please try again.');
+        setScanError(t.scan.errNoPhoto);
         return;
       }
       setCapturedUri(photo.uri);
@@ -87,7 +97,7 @@ export default function ScanBillScreen() {
       setPersistedUri(null);
     } catch (err) {
       setScanError(
-        err instanceof Error ? err.message : 'Unable to capture photo from camera.'
+        err instanceof Error ? err.message : t.scan.errCapture
       );
     } finally {
       setIsCapturing(false);
@@ -101,8 +111,8 @@ export default function ScanBillScreen() {
       if (!mediaPerm.granted) {
         setScanError(
           mediaPerm.canAskAgain
-            ? 'Gallery permission is needed to pick an existing milk bill image.'
-            : 'Gallery permission was denied. Enable Photos access in Android Settings.'
+            ? t.scan.errGalleryPermAsk
+            : t.scan.errGalleryPermDenied
         );
         return;
       }
@@ -120,7 +130,7 @@ export default function ScanBillScreen() {
       const asset = result.assets[0];
       const check = validateSupportedBillImage(asset.uri, asset.mimeType);
       if (!check.valid) {
-        setScanError(check.error ?? 'Unsupported image format.');
+        setScanError(check.error ?? t.scan.errUnsupportedFormat);
         return;
       }
 
@@ -129,7 +139,7 @@ export default function ScanBillScreen() {
       setPersistedUri(null);
     } catch (err) {
       setScanError(
-        err instanceof Error ? err.message : 'Could not open photo gallery.'
+        err instanceof Error ? err.message : t.scan.errGalleryOpen
       );
     }
   };
@@ -141,8 +151,8 @@ export default function ScanBillScreen() {
       if (!perm.granted) {
         setScanError(
           perm.canAskAgain
-            ? 'Camera permission is required to photograph a milk bill.'
-            : 'Camera permission was denied. Enable Camera access in Android Settings.'
+            ? t.scan.errCameraPermAsk
+            : t.scan.errCameraPermDenied
         );
         return;
       }
@@ -163,7 +173,7 @@ export default function ScanBillScreen() {
       setPersistedUri(null);
     } catch (err) {
       setScanError(
-        err instanceof Error ? err.message : 'Unable to launch camera cropper.'
+        err instanceof Error ? err.message : t.scan.errCameraCropper
       );
     }
   };
@@ -188,7 +198,7 @@ export default function ScanBillScreen() {
       setPersistedUri(null);
     } catch (err) {
       setScanError(
-        err instanceof Error ? err.message : 'Could not rotate this image.'
+        err instanceof Error ? err.message : t.scan.errRotate
       );
     } finally {
       setIsAdjusting(false);
@@ -207,7 +217,7 @@ export default function ScanBillScreen() {
       return persistedUri;
     }
     if (!capturedUri) {
-      throw new Error('No bill image selected.');
+      throw new Error(t.scan.errNoBillSelected);
     }
     const saved = await persistBillImageLocally(capturedUri, capturedMimeType);
     setPersistedUri(saved);
@@ -220,14 +230,14 @@ export default function ScanBillScreen() {
     }
 
     setScanError(null);
-    setOcrProgressText('Preparing image for reading...');
+    setOcrProgressText(t.scan.progressPreparing);
     setIsExtractingOcr(true);
     try {
       const savedImageUri = await ensurePersistedImage();
       const extraction = await runOnDeviceBillOcr(
         savedImageUri,
         capturedMimeType,
-        (stage) => setOcrProgressText(stage)
+        (stage) => setOcrProgressText(translateOcrStage(stage))
       );
 
       const draftId = createPendingScanDraft({
@@ -239,7 +249,7 @@ export default function ScanBillScreen() {
       router.push({ pathname: '/review-bill', params: { draftId } });
     } catch (err) {
       const message =
-        err instanceof Error ? err.message : 'OCR text extraction failed.';
+        err instanceof Error ? err.message : t.scan.errOcrFailed;
       setScanError(message);
     } finally {
       setIsExtractingOcr(false);
@@ -263,7 +273,7 @@ export default function ScanBillScreen() {
       router.push({ pathname: '/review-bill', params: { draftId } });
     } catch (err) {
       setScanError(
-        err instanceof Error ? err.message : 'Unable to save bill image locally.'
+        err instanceof Error ? err.message : t.scan.errSaveLocal
       );
     }
   };
@@ -275,8 +285,8 @@ export default function ScanBillScreen() {
         edges={['top', 'bottom']}
         header={
           <AppHeader
-            title="Preview Milk Bill"
-            subtitle="Check bill clarity before extraction"
+            title={t.scan.previewTitle}
+            subtitle={t.scan.previewSubtitle}
             showBack
             onBackPress={handleCancel}
           />
@@ -287,8 +297,8 @@ export default function ScanBillScreen() {
           {!ocrSupported ? (
             <DemoBanner
               tone="warning"
-              title="On-Device OCR Unavailable Here"
-              message="ML Kit OCR runs on Android/iOS development builds (not web). You can still attach this photo and enter bill numbers manually."
+              title={t.scan.ocrUnavailableTitle}
+              message={t.scan.ocrUnavailableMessage}
             />
           ) : null}
 
@@ -316,8 +326,8 @@ export default function ScanBillScreen() {
                   <ActivityIndicator size="large" color={Palette.white} />
                   <Text style={styles.ocrOverlayText}>
                     {isAdjusting
-                      ? 'Rotating image...'
-                      : ocrProgressText}
+                      ? t.scan.rotatingImage
+                      : (ocrProgressText ?? t.scan.progressReadingDefault)}
                   </Text>
                 </View>
               ) : null}
@@ -325,7 +335,7 @@ export default function ScanBillScreen() {
 
             <View style={styles.adjustRow}>
               <AppButton
-                label="Rotate 90°"
+                label={t.scan.rotate90}
                 icon="rotate-right"
                 variant="secondary"
                 disabled={isExtractingOcr || isAdjusting}
@@ -333,7 +343,7 @@ export default function ScanBillScreen() {
                 style={styles.flexButton}
               />
               <AppButton
-                label="Retake"
+                label={t.scan.retake}
                 icon="camera-retake-outline"
                 variant="outline"
                 disabled={isExtractingOcr || isAdjusting}
@@ -347,10 +357,10 @@ export default function ScanBillScreen() {
             <AppButton
               label={
                 !ocrSupported
-                  ? 'On-Device OCR Runs on Android APK Only'
+                  ? t.scan.ocrButtonWebOnly
                   : isExtractingOcr
-                    ? 'Extracting Bill Text...'
-                    : 'Extract Bill Details (OCR)'
+                    ? t.scan.ocrButtonExtracting
+                    : t.scan.ocrButtonExtract
               }
               icon="text-recognition"
               variant="success"
@@ -360,7 +370,7 @@ export default function ScanBillScreen() {
             />
 
             <AppButton
-              label="Enter Manually With This Photo"
+              label={t.scan.enterManualWithPhoto}
               icon="pencil-outline"
               variant="secondary"
               disabled={isExtractingOcr || isAdjusting}
@@ -368,7 +378,7 @@ export default function ScanBillScreen() {
             />
 
             <AppButton
-              label="Cancel Scanning"
+              label={t.scan.cancelScanning}
               icon="close"
               variant="outline"
               disabled={isExtractingOcr}
@@ -385,8 +395,8 @@ export default function ScanBillScreen() {
     return (
       <ScreenContainer
         edges={['top', 'bottom']}
-        header={<AppHeader title="Scan Milk Bill" subtitle="Checking camera..." showBack />}>
-        <LoadingState message="Checking camera permission..." />
+        header={<AppHeader title={t.scan.headerTitle} subtitle={t.scan.checkingCamera} showBack />}>
+        <LoadingState message={t.scan.checkingCameraMsg} />
       </ScreenContainer>
     );
   }
@@ -399,8 +409,8 @@ export default function ScanBillScreen() {
         edges={['top', 'bottom']}
         header={
           <AppHeader
-            title="Scan Milk Bill"
-            subtitle="Camera Permission Needed"
+            title={t.scan.headerTitle}
+            subtitle={t.scan.permissionNeededSub}
             showBack
             onBackPress={handleCancel}
           />
@@ -430,41 +440,41 @@ export default function ScanBillScreen() {
             </View>
             <Text style={styles.permissionTitle}>
               {isWeb
-                ? 'Browser Bill Upload'
+                ? t.scan.webUploadTitle
                 : permanentlyDenied
-                  ? 'Camera Access Denied'
-                  : 'Allow Camera to Scan Milk Bills'}
+                  ? t.scan.cameraDeniedTitle
+                  : t.scan.allowCameraTitle}
             </Text>
             <Text style={styles.permissionMessage}>
               {isWeb
-                ? 'In a laptop or desktop browser, pick an existing milk bill photo from your computer or enter bill details manually. Live camera OCR runs on the Android APK.'
+                ? t.scan.webUploadMsg
                 : permanentlyDenied
-                  ? 'Camera access was disabled for My Dairy. Open Android Settings to enable Camera, or pick an existing bill photo from your gallery.'
-                  : 'My Dairy uses your phone camera only to scan milk society slips and store verified records locally.'}
+                  ? t.scan.cameraDeniedMsg
+                  : t.scan.allowCameraMsg}
             </Text>
 
             <View style={styles.permissionActions}>
               {!isWeb && permanentlyDenied ? (
                 <AppButton
-                  label="Open App Settings"
+                  label={t.scan.openAppSettings}
                   icon="cog-outline"
                   onPress={() => void Linking.openSettings()}
                 />
               ) : !isWeb ? (
                 <AppButton
-                  label="Allow Camera Access"
+                  label={t.scan.allowCameraAccess}
                   icon="camera-outline"
                   onPress={() => void requestCameraPermission()}
                 />
               ) : null}
               <AppButton
-                label="Choose Photo from Gallery"
+                label={t.scan.chooseFromGallery}
                 icon="image-multiple-outline"
                 variant="secondary"
                 onPress={() => void handlePickFromGallery()}
               />
               <AppButton
-                label="Enter Bill Manually"
+                label={t.scan.enterManually}
                 icon="pencil-plus-outline"
                 variant="outline"
                 onPress={() =>
@@ -488,19 +498,21 @@ export default function ScanBillScreen() {
           <Pressable
             onPress={handleCancel}
             accessibilityRole="button"
-            accessibilityLabel="Back"
+            accessibilityLabel={t.common.back}
             style={({ pressed }) => [styles.topCircleBtn, pressed && styles.pressed]}>
             <MaterialCommunityIcons name="arrow-left" size={24} color={Palette.white} />
           </Pressable>
 
-          <Text style={styles.cameraTitle}>Scan Milk Bill</Text>
+          <Text style={styles.cameraTitle} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>
+            {t.scan.headerTitle}
+          </Text>
 
           <Pressable
             onPress={() =>
               setFlashMode((prev) => (prev === 'off' ? 'on' : 'off'))
             }
             accessibilityRole="button"
-            accessibilityLabel={flashMode === 'on' ? 'Turn flash off' : 'Turn flash on'}
+            accessibilityLabel={flashMode === 'on' ? t.scan.flashOffA11y : t.scan.flashOnA11y}
             style={({ pressed }) => [
               styles.topCircleBtn,
               flashMode === 'on' && styles.flashActiveBtn,
@@ -544,7 +556,7 @@ export default function ScanBillScreen() {
             </View>
             <View style={styles.alignCaptionPill}>
               <Text style={styles.alignCaptionText}>
-                Align the bill within the frame
+                {t.scan.alignHint}
               </Text>
             </View>
           </View>
@@ -552,7 +564,7 @@ export default function ScanBillScreen() {
           {!cameraReady ? (
             <View style={styles.cameraStartingOverlay}>
               <ActivityIndicator size="large" color={Palette.white} />
-              <Text style={styles.ocrOverlayText}>Starting camera...</Text>
+              <Text style={styles.ocrOverlayText}>{t.scan.startingCamera}</Text>
             </View>
           ) : null}
         </View>
@@ -562,7 +574,7 @@ export default function ScanBillScreen() {
           <Pressable
             onPress={() => void handlePickFromGallery()}
             accessibilityRole="button"
-            accessibilityLabel="Choose bill photo from gallery"
+            accessibilityLabel={t.scan.galleryA11y}
             style={({ pressed }) => [styles.galleryBtn, pressed && styles.pressed]}>
             <MaterialCommunityIcons
               name="image-outline"
@@ -575,7 +587,7 @@ export default function ScanBillScreen() {
             onPress={() => void handleCapturePhoto()}
             disabled={!cameraReady || isCapturing}
             accessibilityRole="button"
-            accessibilityLabel="Capture milk bill photo"
+            accessibilityLabel={t.scan.captureA11y}
             style={({ pressed }) => [
               styles.shutterOuter,
               (!cameraReady || isCapturing) && styles.disabledBtn,
@@ -591,10 +603,10 @@ export default function ScanBillScreen() {
           <Pressable
             onPress={() => void handleLaunchSystemCameraWithCrop()}
             accessibilityRole="button"
-            accessibilityLabel="Capture and crop with system camera"
+            accessibilityLabel={t.scan.cropA11y}
             style={({ pressed }) => [styles.cropActionBtn, pressed && styles.pressed]}>
             <MaterialCommunityIcons name="crop" size={22} color={Palette.white} />
-            <Text style={styles.cropActionText}>Crop</Text>
+            <Text style={styles.cropActionText}>{t.scan.crop}</Text>
           </Pressable>
         </View>
       </View>

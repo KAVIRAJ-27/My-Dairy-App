@@ -27,6 +27,8 @@ import {
 } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { useDairy } from '@/context/DairyContext';
+import { useLanguage } from '@/context/LanguageContext';
+import { getLocalizedMilkType } from '@/i18n';
 import type { FarmerProfile, MilkType } from '@/types/dairy';
 
 const PASTURE_THUMB = require('../../assets/images/welcome-pasture.jpg');
@@ -42,6 +44,7 @@ interface ProfileFormProps {
 }
 
 function ProfileForm({ profile, onSaveProfile }: ProfileFormProps) {
+  const { t } = useLanguage();
   const [farmerName, setFarmerName] = useState(profile.farmerName);
   const [farmerCode, setFarmerCode] = useState(profile.farmerCode);
   const [societyName, setSocietyName] = useState(profile.societyName);
@@ -55,8 +58,8 @@ function ProfileForm({ profile, onSaveProfile }: ProfileFormProps) {
   const handleSaveProfile = async () => {
     if (!farmerName.trim() || !societyName.trim()) {
       Alert.alert(
-        'Missing Details',
-        'Please enter both Farmer Name and Milk Society Name.'
+        t.profile.form.missingDetailsTitle,
+        t.profile.form.missingDetailsMsg
       );
       return;
     }
@@ -71,11 +74,11 @@ function ProfileForm({ profile, onSaveProfile }: ProfileFormProps) {
         phone,
         preferredMilkType,
       });
-      Alert.alert('Profile Saved', 'Your farmer details were updated in SQLite.');
+      Alert.alert(t.profile.form.profileSavedTitle, t.profile.form.profileSavedMsg);
     } catch (err) {
       Alert.alert(
-        'Update Failed',
-        err instanceof Error ? err.message : 'Unable to save profile.'
+        t.profile.form.updateFailedTitle,
+        err instanceof Error ? err.message : t.profile.form.updateFailedDefault
       );
     } finally {
       setSavingProfile(false);
@@ -85,46 +88,46 @@ function ProfileForm({ profile, onSaveProfile }: ProfileFormProps) {
   return (
     <View style={styles.formStack}>
       <FormField
-        label="Farmer Name"
+        label={t.profile.form.farmerName}
         value={farmerName}
         onChangeText={setFarmerName}
-        placeholder="Enter your name"
+        placeholder={t.profile.form.farmerNamePlaceholder}
       />
       <View style={styles.rowFields}>
         <View style={styles.halfField}>
           <FormField
-            label="Farmer Code"
+            label={t.profile.form.farmerCode}
             value={farmerCode}
             onChangeText={setFarmerCode}
-            placeholder="F1025"
+            placeholder={t.profile.form.farmerCodePlaceholder}
           />
         </View>
         <View style={styles.halfField}>
           <FormField
-            label="Village"
+            label={t.profile.form.village}
             value={village}
             onChangeText={setVillage}
-            placeholder="Village name"
+            placeholder={t.profile.form.villagePlaceholder}
           />
         </View>
       </View>
 
       <FormField
-        label="Milk Society Name"
+        label={t.profile.form.societyName}
         value={societyName}
         onChangeText={setSocietyName}
-        placeholder="Society name"
+        placeholder={t.profile.form.societyPlaceholder}
       />
 
       <FormField
-        label="Phone Number"
+        label={t.profile.form.phone}
         value={phone}
         onChangeText={setPhone}
-        placeholder="+91 98765 43210"
+        placeholder={t.profile.form.phonePlaceholder}
         keyboardType="phone-pad"
       />
 
-      <Text style={styles.selectorLabel}>Default Milk Type</Text>
+      <Text style={styles.selectorLabel}>{t.profile.form.defaultMilkType}</Text>
       <View style={styles.chipRow}>
         {(['Buffalo', 'Cow', 'Mixed'] as const).map((option) => {
           const selected = preferredMilkType === option;
@@ -142,7 +145,7 @@ function ProfileForm({ profile, onSaveProfile }: ProfileFormProps) {
                   styles.choiceChipText,
                   selected && styles.choiceChipTextSelected,
                 ]}>
-                {option}
+                {getLocalizedMilkType(option, t)}
               </Text>
             </Pressable>
           );
@@ -150,7 +153,7 @@ function ProfileForm({ profile, onSaveProfile }: ProfileFormProps) {
       </View>
 
       <AppButton
-        label="Save Farmer Profile"
+        label={t.profile.form.saveProfileBtn}
         icon="content-save-outline"
         loading={savingProfile}
         onPress={() => void handleSaveProfile()}
@@ -159,10 +162,18 @@ function ProfileForm({ profile, onSaveProfile }: ProfileFormProps) {
   );
 }
 
-type ActiveSheet = null | 'account' | 'about' | 'help';
+type ActiveSheet = null | 'account' | 'about' | 'help' | 'language';
 
 export default function ProfileScreen() {
   const router = useRouter();
+  const {
+    language,
+    languageOption,
+    supportedLanguages,
+    setLanguage,
+    t,
+    format,
+  } = useLanguage();
   const { isSignedIn, user, signOut, signInWithGoogle, authStatus, supabaseConfig } = useAuth();
   const {
     profile,
@@ -180,17 +191,19 @@ export default function ProfileScreen() {
   const [activeSheet, setActiveSheet] = useState<ActiveSheet>(null);
 
   const displayName = user?.fullName || profile.farmerName;
-  const displayEmail = user?.email || (profile.isDemoProfile ? 'Offline Demo Mode' : 'Not signed in');
+  const displayEmail =
+    user?.email ||
+    (profile.isDemoProfile ? t.profile.offlineDemoMode : t.profile.notSignedIn);
   const pendingOrFailed = dashboard.pendingSyncCount + dashboard.failedSyncCount;
 
   const handleClearRecords = () => {
     Alert.alert(
-      'Clear All Milk Records?',
-      'This deletes all demo and local milk bills from SQLite on this device. Your cloud records on Supabase are untouched.',
+      t.profile.alerts.clearTitle,
+      t.profile.alerts.clearMsg,
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: t.common.cancel, style: 'cancel' },
         {
-          text: 'Clear All',
+          text: t.profile.alerts.clearAllAction,
           style: 'destructive',
           onPress: async () => {
             await clearRecords();
@@ -202,18 +215,18 @@ export default function ProfileScreen() {
 
   const handleRestoreDemo = async () => {
     await restoreDemoData();
-    Alert.alert('Demo Data Restored', 'Sample demo milk bills are ready in SQLite.');
+    Alert.alert(t.profile.alerts.demoRestoredTitle, t.profile.alerts.demoRestoredMsg);
   };
 
   const handleLogoutPress = () => {
     if (!isSignedIn) {
       Alert.alert(
-        'Return to Welcome Screen?',
-        'Your local SQLite milk records remain safely stored on your phone.',
+        t.profile.alerts.returnWelcomeTitle,
+        t.profile.alerts.returnWelcomeMsg,
         [
-          { text: 'Cancel', style: 'cancel' },
+          { text: t.common.cancel, style: 'cancel' },
           {
-            text: 'Go to Welcome',
+            text: t.profile.alerts.goToWelcome,
             onPress: () => router.replace('/'),
           },
         ]
@@ -222,12 +235,12 @@ export default function ProfileScreen() {
     }
 
     Alert.alert(
-      'Log Out of My Dairy?',
-      'Your local SQLite milk bills stay safe on this phone. Logging out signs you out of Google / Supabase on this device.',
+      t.profile.alerts.logoutTitle,
+      t.profile.alerts.logoutMsg,
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: t.common.cancel, style: 'cancel' },
         {
-          text: 'Logout',
+          text: t.profile.logout,
           style: 'destructive',
           onPress: async () => {
             await signOut();
@@ -248,12 +261,12 @@ export default function ProfileScreen() {
               size={22}
               color={Palette.primary}
             />
-            <Text style={styles.headerTitle}>Profile & Settings</Text>
+            <Text style={styles.headerTitle}>{t.profile.headerTitle}</Text>
           </View>
         </View>
       }>
       {isLoading ? (
-        <LoadingState message="Loading profile..." />
+        <LoadingState message={t.profile.loadingProfile} />
       ) : error ? (
         <View style={styles.paddedWrap}>
           <ErrorState message={error} onRetry={() => void refreshData()} />
@@ -306,7 +319,7 @@ export default function ProfileScreen() {
               <Pressable
                 onPress={() => setActiveSheet('account')}
                 accessibilityRole="button"
-                accessibilityLabel="Edit farmer profile and cloud settings"
+                accessibilityLabel={t.profile.editProfileA11y}
                 style={({ pressed }) => [styles.editChipBtn, pressed && styles.pressed]}>
                 <MaterialCommunityIcons
                   name="pencil-outline"
@@ -337,12 +350,18 @@ export default function ProfileScreen() {
                   />
                   <Text style={styles.cloudBarText}>
                     {cloudSync.isSyncing
-                      ? 'Syncing with Supabase...'
+                      ? t.profile.syncingWithSupabase
                       : dashboard.failedSyncCount > 0
-                        ? `${dashboard.failedSyncCount} bill(s) need sync retry`
+                        ? format(t.profile.billsNeedRetry, {
+                            count: dashboard.failedSyncCount,
+                          })
                         : pendingOrFailed > 0
-                          ? `${pendingOrFailed} bill(s) waiting to sync`
-                          : `${dashboard.syncedCount} bill(s) synced to cloud`}
+                          ? format(t.profile.billsWaitingSync, {
+                              count: pendingOrFailed,
+                            })
+                          : format(t.profile.billsSynced, {
+                              count: dashboard.syncedCount,
+                            })}
                   </Text>
                 </View>
                 <Pressable
@@ -350,7 +369,7 @@ export default function ProfileScreen() {
                   disabled={cloudSync.isSyncing}
                   accessibilityRole="button">
                   <Text style={styles.cloudBarAction}>
-                    {cloudSync.isSyncing ? 'Wait...' : 'Sync Now'}
+                    {cloudSync.isSyncing ? t.common.wait : t.common.syncNow}
                   </Text>
                 </Pressable>
               </View>
@@ -363,8 +382,8 @@ export default function ProfileScreen() {
                 <MaterialCommunityIcons name="google" size={16} color="#DB4437" />
                 <Text style={styles.connectGoogleText}>
                   {authStatus === 'loading'
-                    ? 'Connecting to Google...'
-                    : 'Sign in with Google to back up bills'}
+                    ? t.welcome.connectingGoogle
+                    : t.profile.signInToBackup}
                 </Text>
                 <MaterialCommunityIcons
                   name="chevron-right"
@@ -388,7 +407,7 @@ export default function ProfileScreen() {
                   color={Palette.primary}
                 />
               </View>
-              <Text style={styles.menuLabel}>My Records</Text>
+              <Text style={styles.menuLabel}>{t.profile.myRecords}</Text>
               <Text style={styles.menuBadge}>{dashboard.totalBills}</Text>
               <MaterialCommunityIcons
                 name="chevron-right"
@@ -410,7 +429,7 @@ export default function ProfileScreen() {
                   color={Palette.success}
                 />
               </View>
-              <Text style={styles.menuLabel}>Export Data</Text>
+              <Text style={styles.menuLabel}>{t.profile.exportData}</Text>
               <MaterialCommunityIcons
                 name="chevron-right"
                 size={20}
@@ -431,7 +450,30 @@ export default function ProfileScreen() {
                   color={Palette.primary}
                 />
               </View>
-              <Text style={styles.menuLabel}>Farmer Profile, Cloud & Storage</Text>
+              <Text style={styles.menuLabel}>{t.profile.farmerCloudStorage}</Text>
+              <MaterialCommunityIcons
+                name="chevron-right"
+                size={20}
+                color={Palette.primary}
+              />
+            </Pressable>
+
+            <View style={styles.menuDivider} />
+
+            <Pressable
+              onPress={() => setActiveSheet('language')}
+              accessibilityRole="button"
+              accessibilityLabel={t.profile.language}
+              style={({ pressed }) => [styles.menuRow, pressed && styles.menuRowPressed]}>
+              <View style={[styles.menuIconWrap, { backgroundColor: Palette.primaryTint }]}>
+                <MaterialCommunityIcons
+                  name="translate"
+                  size={20}
+                  color={Palette.primary}
+                />
+              </View>
+              <Text style={styles.menuLabel}>{t.profile.language}</Text>
+              <Text style={styles.languagePill}>{languageOption.nativeLabel}</Text>
               <MaterialCommunityIcons
                 name="chevron-right"
                 size={20}
@@ -452,7 +494,7 @@ export default function ProfileScreen() {
                   color={Palette.primary}
                 />
               </View>
-              <Text style={styles.menuLabel}>About App</Text>
+              <Text style={styles.menuLabel}>{t.profile.aboutApp}</Text>
               <MaterialCommunityIcons
                 name="chevron-right"
                 size={20}
@@ -473,7 +515,7 @@ export default function ProfileScreen() {
                   color={Palette.primary}
                 />
               </View>
-              <Text style={styles.menuLabel}>Help & Support</Text>
+              <Text style={styles.menuLabel}>{t.profile.helpSupport}</Text>
               <MaterialCommunityIcons
                 name="chevron-right"
                 size={20}
@@ -495,7 +537,7 @@ export default function ProfileScreen() {
                 />
               </View>
               <Text style={[styles.menuLabel, { color: Palette.danger }]}>
-                {isSignedIn ? 'Logout' : 'Back to Welcome'}
+                {isSignedIn ? t.profile.logout : t.profile.backToWelcome}
               </Text>
               <MaterialCommunityIcons
                 name="chevron-right"
@@ -514,9 +556,9 @@ export default function ProfileScreen() {
               contentPosition="bottom"
             />
             <View style={styles.farmBannerTextWrap}>
-              <Text style={styles.farmBannerLine}>Healthy Cows,</Text>
+              <Text style={styles.farmBannerLine}>{t.profile.bannerLine1}</Text>
               <View style={styles.farmBannerSecondLine}>
-                <Text style={styles.farmBannerLine}>Prosperous Farmers</Text>
+                <Text style={styles.farmBannerLine}>{t.profile.bannerLine2}</Text>
                 <MaterialCommunityIcons
                   name="heart"
                   size={17}
@@ -540,7 +582,7 @@ export default function ProfileScreen() {
               <Pressable
                 onPress={() => setActiveSheet(null)}
                 accessibilityRole="button"
-                accessibilityLabel="Close settings sheet"
+                accessibilityLabel={t.profile.closeSheetA11y}
                 style={styles.modalBackBtn}>
                 <MaterialCommunityIcons
                   name="arrow-left"
@@ -549,7 +591,7 @@ export default function ProfileScreen() {
                 />
               </Pressable>
               <Text style={styles.modalHeaderTitle}>
-                Account, Profile & Storage
+                {t.profile.accountModalTitle}
               </Text>
             </View>
           }>
@@ -560,7 +602,7 @@ export default function ProfileScreen() {
             <SupabaseAccountCard />
 
             <View style={[styles.sectionCard, CardShadow]}>
-              <Text style={styles.sectionTitle}>Farmer & Society Details</Text>
+              <Text style={styles.sectionTitle}>{t.profile.farmerSocietyDetails}</Text>
               <ProfileForm
                 key={profile.updatedAt}
                 profile={profile}
@@ -575,22 +617,24 @@ export default function ProfileScreen() {
                   size={20}
                   color={Palette.success}
                 />
-                <Text style={styles.sectionTitle}>Local SQLite Storage</Text>
+                <Text style={styles.sectionTitle}>{t.profile.localSqliteStorage}</Text>
               </View>
               <Text style={styles.helperText}>
-                Storing {dashboard.totalBills} record(s) on this phone (
-                {dashboard.demoCount} demo sample, {dashboard.localSavedCount} real
-                bills).
+                {format(t.profile.storageSummary, {
+                  total: dashboard.totalBills,
+                  demo: dashboard.demoCount,
+                  real: dashboard.localSavedCount,
+                })}
               </Text>
               <View style={styles.storageButtons}>
                 <AppButton
-                  label="Restore Sample Demo Bills"
+                  label={t.profile.restoreSampleDemo}
                   icon="restore"
                   variant="secondary"
                   onPress={() => void handleRestoreDemo()}
                 />
                 <AppButton
-                  label="Clear Local Records"
+                  label={t.profile.clearLocalRecords}
                   icon="delete-sweep-outline"
                   variant="outline"
                   onPress={handleClearRecords}
@@ -599,6 +643,91 @@ export default function ProfileScreen() {
             </View>
           </ScrollView>
         </ScreenContainer>
+      </Modal>
+
+      {/* Language Selection Modal */}
+      <Modal
+        visible={activeSheet === 'language'}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setActiveSheet(null)}>
+        <Pressable
+          style={styles.infoModalBackdrop}
+          onPress={() => setActiveSheet(null)}>
+          <Pressable style={[styles.infoModalCard, CardShadow]} onPress={() => {}}>
+            <View style={styles.infoModalHeader}>
+              <MaterialCommunityIcons
+                name="translate"
+                size={26}
+                color={Palette.primary}
+              />
+              <Text style={styles.infoModalTitle}>{t.profile.languageModal.title}</Text>
+            </View>
+            <Text style={styles.infoModalBody}>
+              {t.profile.languageModal.subtitle}
+            </Text>
+
+            <View style={styles.languageOptionsList}>
+              {supportedLanguages.map((option) => {
+                const active = language === option.code;
+                return (
+                  <Pressable
+                    key={option.code}
+                    onPress={() => {
+                      void setLanguage(option.code);
+                      setActiveSheet(null);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                    style={({ pressed }) => [
+                      styles.languageOptionCard,
+                      active && styles.languageOptionCardActive,
+                      pressed && styles.pressed,
+                    ]}>
+                    <View style={styles.languageOptionTextWrap}>
+                      <Text
+                        style={[
+                          styles.languageOptionNative,
+                          active && styles.languageOptionNativeActive,
+                        ]}>
+                        {option.nativeLabel}
+                      </Text>
+                      {option.englishName !== option.nativeLabel ? (
+                        <Text style={styles.languageOptionSub}>
+                          {option.englishName}
+                        </Text>
+                      ) : null}
+                    </View>
+                    {active ? (
+                      <View style={styles.languageActiveBadge}>
+                        <MaterialCommunityIcons
+                          name="check-circle"
+                          size={18}
+                          color={Palette.success}
+                        />
+                        <Text style={styles.languageActiveBadgeText}>
+                          {t.profile.languageModal.activeLabel}
+                        </Text>
+                      </View>
+                    ) : (
+                      <MaterialCommunityIcons
+                        name="circle-outline"
+                        size={20}
+                        color={Palette.borderStrong}
+                      />
+                    )}
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <AppButton
+              label={t.common.close}
+              variant="outline"
+              onPress={() => setActiveSheet(null)}
+            />
+          </Pressable>
+        </Pressable>
       </Modal>
 
       {/* About App Modal */}
@@ -617,18 +746,18 @@ export default function ProfileScreen() {
                 size={26}
                 color={Palette.primary}
               />
-              <Text style={styles.infoModalTitle}>About My Dairy</Text>
+              <Text style={styles.infoModalTitle}>{t.profile.aboutModal.title}</Text>
             </View>
             <Text style={styles.infoModalBody}>
-              My Dairy (v1.0.0) helps individual dairy farmers scan printed milk society bills with on-device OCR, store verified records offline in SQLite, back them up securely under your own Google / Supabase account, and export CSV reports anytime.
+              {t.profile.aboutModal.body}
             </Text>
             <Text style={styles.infoModalMeta}>
-              • Private Supabase Storage bucket (`milk-bills`){'\n'}
-              • Row Level Security isolated by user ID{'\n'}
-              • Never fabricates society totals
+              • {t.profile.aboutModal.bullet1}{'\n'}
+              • {t.profile.aboutModal.bullet2}{'\n'}
+              • {t.profile.aboutModal.bullet3}
             </Text>
             <AppButton
-              label="Close"
+              label={t.common.close}
               onPress={() => setActiveSheet(null)}
             />
           </Pressable>
@@ -651,16 +780,16 @@ export default function ProfileScreen() {
                 size={26}
                 color={Palette.primary}
               />
-              <Text style={styles.infoModalTitle}>Help & Support</Text>
+              <Text style={styles.infoModalTitle}>{t.profile.helpModal.title}</Text>
             </View>
             <Text style={styles.infoModalBody}>
-              1. Tap Scan Milk Bill on Home and keep the printed slip flat inside the corner brackets in bright light.{'\n'}
-              2. Check amber highlighted fields on Review Details before tapping Save Record.{'\n'}
-              3. Bills created offline stay Pending in History and sync automatically once internet returns.{'\n'}
-              4. Use Export Data in Profile or Download as CSV in History to save or share spreadsheets.
+              {t.profile.helpModal.step1}{'\n'}
+              {t.profile.helpModal.step2}{'\n'}
+              {t.profile.helpModal.step3}{'\n'}
+              {t.profile.helpModal.step4}
             </Text>
             <AppButton
-              label="Got It"
+              label={t.common.gotIt}
               onPress={() => setActiveSheet(null)}
             />
           </Pressable>
@@ -857,6 +986,15 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
     borderRadius: Radii.pill,
   },
+  languagePill: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: Palette.primaryDark,
+    backgroundColor: Palette.primaryTint,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: Radii.pill,
+  },
   menuDivider: {
     height: 1,
     backgroundColor: Palette.border,
@@ -870,15 +1008,17 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#C5EBD3',
     overflow: 'hidden',
-    height: 88,
+    minHeight: 88,
   },
   farmThumb: {
     width: 118,
-    height: '100%',
+    minHeight: 88,
+    alignSelf: 'stretch',
   },
   farmBannerTextWrap: {
     flex: 1,
     paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
     justifyContent: 'center',
     gap: 2,
   },
@@ -886,11 +1026,13 @@ const styles = StyleSheet.create({
     fontSize: 15.5,
     fontWeight: '700',
     color: '#17663A',
+    flexShrink: 1,
   },
   farmBannerSecondLine: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
+    flexWrap: 'wrap',
   },
   modalHeaderBar: {
     backgroundColor: Palette.primary,
@@ -1004,6 +1146,57 @@ const styles = StyleSheet.create({
     ...Typography.title,
     fontSize: 20,
     color: Palette.textPrimary,
+    flexShrink: 1,
+  },
+  languageOptionsList: {
+    gap: Spacing.sm,
+  },
+  languageOptionCard: {
+    minHeight: TouchTargets.buttonHeight + 6,
+    borderRadius: Radii.md,
+    borderWidth: 1.5,
+    borderColor: Palette.borderStrong,
+    backgroundColor: Palette.surface,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.md,
+  },
+  languageOptionCardActive: {
+    borderColor: Palette.primary,
+    backgroundColor: Palette.primaryTint,
+  },
+  languageOptionTextWrap: {
+    flex: 1,
+    gap: 2,
+  },
+  languageOptionNative: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: Palette.textPrimary,
+  },
+  languageOptionNativeActive: {
+    color: Palette.primaryDark,
+  },
+  languageOptionSub: {
+    ...Typography.caption,
+    color: Palette.textMuted,
+  },
+  languageActiveBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: Palette.successTint,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: Radii.pill,
+  },
+  languageActiveBadgeText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: Palette.success,
   },
   infoModalBody: {
     ...Typography.body,

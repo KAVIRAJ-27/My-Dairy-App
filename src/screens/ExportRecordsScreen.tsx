@@ -14,19 +14,21 @@ import { ScreenContainer } from '@/components/ScreenContainer';
 import { EmptyState } from '@/components/StateView';
 import { CardShadow, Palette, Radii, Spacing } from '@/constants/theme';
 import { useDairy } from '@/context/DairyContext';
-import { exportMilkRecordsCsv } from '@/services/csvExport';
+import { useLanguage } from '@/context/LanguageContext';
+import { exportMilkRecordsCsv, type CsvExportResult } from '@/services/csvExport';
 import { useRouter } from 'expo-router';
-
-const EXPORT_FIELDS = [
-  'Farmer ID & Date',
-  'Milk Quantity',
-  'Fat, SNF, Protein',
-  'Amount',
-];
 
 export default function ExportRecordsScreen() {
   const router = useRouter();
+  const { t, format } = useLanguage();
   const { records, dashboard } = useDairy();
+
+  const exportFields = [
+    t.exportScreen.fields.farmerIdDate,
+    t.exportScreen.fields.milkQuantity,
+    t.exportScreen.fields.fatSnfProtein,
+    t.exportScreen.fields.amount,
+  ];
 
   const [includeDemo, setIncludeDemo] = useState(true);
   const [exporting, setExporting] = useState(false);
@@ -42,20 +44,45 @@ export default function ExportRecordsScreen() {
     return records.filter((r) => !r.isDemo);
   }, [records, includeDemo]);
 
+  const localizeCsvResult = (result: CsvExportResult): string => {
+    const vars = { fileName: result.fileName, count: result.recordCount };
+    switch (result.resultKey) {
+      case 'web_downloaded':
+        return format(t.exportScreen.results.webDownloaded, vars);
+      case 'saved_folder':
+        return format(t.exportScreen.results.savedFolder, vars);
+      case 'saved_docs':
+        return format(t.exportScreen.results.savedDocs, vars);
+      case 'shared':
+        return format(t.exportScreen.results.shared, vars);
+      case 'cancelled':
+        return t.exportScreen.results.cancelled;
+      default:
+        return result.message;
+    }
+  };
+
   const handleDownloadCsv = async (mode: 'save_folder' | 'share_csv' = 'save_folder') => {
     setFeedback(null);
     setExporting(true);
     try {
       const result = await exportMilkRecordsCsv(exportTargetRecords, mode);
+      const localizedText = localizeCsvResult(result);
       if (result.cancelled) {
-        setFeedback({ tone: 'info', text: result.message });
+        setFeedback({ tone: 'info', text: localizedText });
       } else {
-        setFeedback({ tone: 'success', text: result.message });
+        setFeedback({ tone: 'success', text: localizedText });
       }
     } catch (err) {
+      const fallbackErr =
+        exportTargetRecords.length === 0
+          ? t.exportScreen.results.emptyError
+          : t.exportScreen.results.defaultError;
       setFeedback({
         tone: 'error',
-        text: err instanceof Error ? err.message : 'Unable to export CSV file.',
+        text: err instanceof Error && err.message !== 'There are no milk records to export yet.'
+          ? err.message
+          : fallbackErr,
       });
     } finally {
       setExporting(false);
@@ -67,7 +94,7 @@ export default function ExportRecordsScreen() {
       edges={['top', 'bottom']}
       header={
         <AppHeader
-          title="Export Records"
+          title={t.exportScreen.headerTitle}
           variant="white"
           showBack
         />
@@ -78,9 +105,9 @@ export default function ExportRecordsScreen() {
         {records.length === 0 ? (
           <EmptyState
             icon="file-delimited-outline"
-            title="No Records to Export"
-            message="Scan or manually add at least one milk bill before exporting to CSV."
-            actionLabel="Scan Milk Bill"
+            title={t.exportScreen.emptyTitle}
+            message={t.exportScreen.emptyMessage}
+            actionLabel={t.home.scanMilkBill}
             onAction={() => router.replace('/scan-bill')}
           />
         ) : (
@@ -99,17 +126,17 @@ export default function ExportRecordsScreen() {
               </View>
             </View>
 
-            <Text style={styles.title}>
-              Download your milk records{'\n'}in CSV format
-            </Text>
+            <Text style={styles.title}>{t.exportScreen.title}</Text>
 
             <Text style={styles.countBadgeText}>
-              {exportTargetRecords.length} record(s) selected for export
+              {format(t.exportScreen.selectedCount, {
+                count: exportTargetRecords.length,
+              })}
             </Text>
 
             {/* Export Field Checklist */}
             <View style={styles.checklistWrap}>
-              {EXPORT_FIELDS.map((item) => (
+              {exportFields.map((item) => (
                 <View key={item} style={styles.checkRow}>
                   <View style={styles.checkCircle}>
                     <MaterialCommunityIcons
@@ -139,7 +166,9 @@ export default function ExportRecordsScreen() {
                   color={Palette.primary}
                 />
                 <Text style={styles.demoToggleText}>
-                  Include {dashboard.demoCount} sample demo bill(s)
+                  {format(t.exportScreen.includeDemoBills, {
+                    count: dashboard.demoCount,
+                  })}
                 </Text>
               </Pressable>
             ) : null}
@@ -189,7 +218,7 @@ export default function ExportRecordsScreen() {
             {/* Primary Green Download CSV Button */}
             <View style={styles.actionsWrap}>
               <AppButton
-                label={exporting ? 'Preparing CSV...' : 'Download CSV'}
+                label={exporting ? t.exportScreen.preparingCsv : t.exportScreen.downloadCsv}
                 icon="tray-arrow-down"
                 variant="success"
                 loading={exporting}
@@ -207,7 +236,7 @@ export default function ExportRecordsScreen() {
                   size={16}
                   color={Palette.primary}
                 />
-                <Text style={styles.shareLinkText}>Share CSV via WhatsApp / Email</Text>
+                <Text style={styles.shareLinkText}>{t.exportScreen.shareCsvLink}</Text>
               </Pressable>
             </View>
 
@@ -217,7 +246,7 @@ export default function ExportRecordsScreen() {
                 size={13}
                 color={Palette.textMuted}
               />
-              <Text style={styles.privacyText}>Your data is safe and private</Text>
+              <Text style={styles.privacyText}>{t.exportScreen.privacyNote}</Text>
             </View>
           </View>
         )}

@@ -29,13 +29,16 @@ export function formatPercent(value: number | null): string {
   return `${value.toFixed(1)}%`;
 }
 
-export function formatShortDate(isoDate: string): string {
+export function formatShortDate(
+  isoDate: string,
+  monthNamesOverride?: readonly string[]
+): string {
   const parts = isoDate.split('-');
   if (parts.length !== 3) {
     return isoDate;
   }
   const [year, month, day] = parts;
-  const monthNames = [
+  const monthNames = monthNamesOverride ?? [
     'Jan',
     'Feb',
     'Mar',
@@ -54,13 +57,16 @@ export function formatShortDate(isoDate: string): string {
   return `${Number(day)} ${monthLabel} ${year}`;
 }
 
-export function formatCompactDate(isoDate: string): string {
+export function formatCompactDate(
+  isoDate: string,
+  monthNamesOverride?: readonly string[]
+): string {
   const parts = isoDate.split('-');
   if (parts.length !== 3) {
     return isoDate;
   }
   const [, month, day] = parts;
-  const monthNames = [
+  const monthNames = monthNamesOverride ?? [
     'Jan',
     'Feb',
     'Mar',
@@ -308,17 +314,25 @@ export function getTodayIsoDate(): string {
   return `${y}-${m}-${d}`;
 }
 
-export function formatMonthYearLabel(yearMonth: string): string {
+export function formatMonthYearLabel(
+  yearMonth: string,
+  monthNamesOverride?: readonly string[]
+): string {
   const [year, month] = yearMonth.split('-');
   const idx = Number(month) - 1;
-  const monthName = MONTH_SHORT_NAMES[idx] ?? month ?? '';
+  const monthNames = monthNamesOverride ?? MONTH_SHORT_NAMES;
+  const monthName = monthNames[idx] ?? month ?? '';
   return `${monthName} ${year ?? ''}`.trim();
 }
 
-export function formatCompactMonthLabel(yearMonth: string): string {
+export function formatCompactMonthLabel(
+  yearMonth: string,
+  monthNamesOverride?: readonly string[]
+): string {
   const [, month] = yearMonth.split('-');
   const idx = Number(month) - 1;
-  return MONTH_SHORT_NAMES[idx] ?? month ?? yearMonth;
+  const monthNames = monthNamesOverride ?? MONTH_SHORT_NAMES;
+  return monthNames[idx] ?? month ?? yearMonth;
 }
 
 export function computeTodayMetrics(
@@ -356,7 +370,8 @@ function getPreviousYearMonth(yearMonth: string): string {
 
 export function computeMonthlyHeroSummary(
   records: MilkBillRecord[],
-  referenceDateIso?: string
+  referenceDateIso?: string,
+  monthNamesOverride?: readonly string[]
 ): MonthlyHeroSummary {
   const todayIso = referenceDateIso ?? getTodayIsoDate();
   const activeMonth =
@@ -390,7 +405,7 @@ export function computeMonthlyHeroSummary(
 
   return {
     yearMonth: activeMonth,
-    monthLabel: formatMonthYearLabel(activeMonth),
+    monthLabel: formatMonthYearLabel(activeMonth, monthNamesOverride),
     totalLiters,
     totalEarnings,
     billCount: monthRecords.length,
@@ -447,7 +462,8 @@ export function filterRecordsByPeriod(
 
 export function buildAnalyticsChartSeries(
   records: MilkBillRecord[],
-  period: AnalyticsPeriod
+  period: AnalyticsPeriod,
+  monthNamesOverride?: readonly string[]
 ): AnalyticsChartSeries {
   if (records.length === 0) {
     return {
@@ -485,7 +501,7 @@ export function buildAnalyticsChartSeries(
       .slice(-8);
 
     return {
-      labels: sorted.map(([date]) => formatCompactDate(date)),
+      labels: sorted.map(([date]) => formatCompactDate(date, monthNamesOverride)),
       earningsSeries: sorted.map(([, v]) => v.earnings),
       litersSeries: sorted.map(([, v]) => v.liters),
       fatSeries: sorted.map(([, v]) => Number((v.fatSum / v.count).toFixed(2))),
@@ -516,7 +532,7 @@ export function buildAnalyticsChartSeries(
 
   const sorted = Array.from(byMonth.entries()).sort(([a], [b]) => a.localeCompare(b));
   return {
-    labels: sorted.map(([ym]) => formatCompactMonthLabel(ym)),
+    labels: sorted.map(([ym]) => formatCompactMonthLabel(ym, monthNamesOverride)),
     earningsSeries: sorted.map(([, v]) => v.earnings),
     litersSeries: sorted.map(([, v]) => v.liters),
     fatSeries: sorted.map(([, v]) => Number((v.fatSum / v.count).toFixed(2))),

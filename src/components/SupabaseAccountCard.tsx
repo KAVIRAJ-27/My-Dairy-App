@@ -8,6 +8,8 @@ import { DemoBanner } from '@/components/DemoBanner';
 import { CardShadow, Palette, Radii, Spacing, Typography } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { useDairy } from '@/context/DairyContext';
+import { useLanguage } from '@/context/LanguageContext';
+import { buildLocalizedSyncMessage } from '@/services/syncService';
 
 interface SupabaseAccountCardProps {
   compact?: boolean;
@@ -18,8 +20,9 @@ interface SupabaseAccountCardProps {
 export function SupabaseAccountCard({
   compact = false,
   onSignedInAction,
-  signedInActionLabel = 'Open My Dairy Dashboard',
+  signedInActionLabel,
 }: SupabaseAccountCardProps) {
+  const { t, format } = useLanguage();
   const {
     isRestoring,
     supabaseConfig,
@@ -46,12 +49,12 @@ export function SupabaseAccountCard({
 
   const handleLogoutPress = () => {
     Alert.alert(
-      'Sign Out from My Dairy?',
-      'Your local SQLite milk bills stay safe on this phone. Signing out removes your Supabase session from secure storage.',
+      t.auth.signOutTitle,
+      t.auth.signOutMessage,
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: t.common.cancel, style: 'cancel' },
         {
-          text: 'Sign Out',
+          text: t.auth.signOutAction,
           style: 'destructive',
           onPress: () => {
             void signOut();
@@ -66,13 +69,16 @@ export function SupabaseAccountCard({
       <View style={[styles.card, CardShadow]}>
         <View style={styles.restoringRow}>
           <ActivityIndicator size="small" color={Palette.primary} />
-          <Text style={styles.restoringText}>Restoring Supabase session...</Text>
+          <Text style={styles.restoringText}>{t.auth.restoringSession}</Text>
         </View>
       </View>
     );
   }
 
   const pendingOrFailed = dashboard.pendingSyncCount + dashboard.failedSyncCount;
+  const localizedLastSyncMessage = cloudSync.lastOutcome
+    ? buildLocalizedSyncMessage(cloudSync.lastOutcome, t.sync, format)
+    : cloudSync.lastMessage;
 
   return (
     <View style={[styles.card, CardShadow]}>
@@ -86,11 +92,11 @@ export function SupabaseAccountCard({
             />
           </View>
           <View style={styles.headerText}>
-            <Text style={styles.cardTitle}>Supabase Cloud Account</Text>
+            <Text style={styles.cardTitle}>{t.auth.cloudAccountTitle}</Text>
             <Text style={styles.cardSubtitle}>
               {isSignedIn
-                ? 'Signed in with Google via Supabase Auth'
-                : 'Continue with your own Gmail account'}
+                ? t.auth.cloudSubtitleSignedIn
+                : t.auth.cloudSubtitleSignedOut}
             </Text>
           </View>
         </View>
@@ -99,8 +105,8 @@ export function SupabaseAccountCard({
       {!supabaseConfig.isConfigured ? (
         <DemoBanner
           tone="warning"
-          title="Supabase Setup Required"
-          message={`${supabaseConfig.missingReason ?? 'Configure Supabase env vars.'} OAuth Callback URL: ${redirectUri}`}
+          title={t.auth.setupRequiredTitle}
+          message={`${supabaseConfig.missingReason ?? t.auth.setupRequiredFallback} ${format(t.auth.oauthCallbackLabel, { uri: redirectUri })}`}
         />
       ) : null}
 
@@ -179,7 +185,7 @@ export function SupabaseAccountCard({
                     size={13}
                     color={Palette.success}
                   />
-                  <Text style={styles.verifiedPillText}>Supabase Authenticated</Text>
+                  <Text style={styles.verifiedPillText}>{t.auth.supabaseAuthenticated}</Text>
                 </View>
                 {cloudSync.isOnline !== null ? (
                   <View
@@ -192,7 +198,7 @@ export function SupabaseAccountCard({
                           ? styles.onlinePillText
                           : styles.offlinePillText
                       }>
-                      {cloudSync.isOnline ? 'Online' : 'Offline'}
+                      {cloudSync.isOnline ? t.common.online : t.common.offline}
                     </Text>
                   </View>
                 ) : null}
@@ -201,23 +207,23 @@ export function SupabaseAccountCard({
           </View>
 
           <View style={styles.cloudStatusBox}>
-            <Text style={styles.cloudStatusTitle}>Cloud Sync & Storage Status</Text>
+            <Text style={styles.cloudStatusTitle}>{t.auth.cloudSyncStorageTitle}</Text>
 
             <View style={styles.syncCountsRow}>
               <View style={[styles.countChip, styles.syncedChip]}>
                 <Text style={styles.syncedChipText}>
-                  {dashboard.syncedCount} Synced
+                  {format(t.auth.countSynced, { count: dashboard.syncedCount })}
                 </Text>
               </View>
               <View style={[styles.countChip, styles.pendingChip]}>
                 <Text style={styles.pendingChipText}>
-                  {dashboard.pendingSyncCount} Pending
+                  {format(t.auth.countPending, { count: dashboard.pendingSyncCount })}
                 </Text>
               </View>
               {dashboard.failedSyncCount > 0 ? (
                 <View style={[styles.countChip, styles.failedChip]}>
                   <Text style={styles.failedChipText}>
-                    {dashboard.failedSyncCount} Failed
+                    {format(t.auth.countFailed, { count: dashboard.failedSyncCount })}
                   </Text>
                 </View>
               ) : null}
@@ -225,29 +231,27 @@ export function SupabaseAccountCard({
 
             {cloudSync.lastError ? (
               <Text style={styles.syncErrorText}>{cloudSync.lastError}</Text>
-            ) : cloudSync.lastMessage ? (
-              <Text style={styles.syncMessageText}>{cloudSync.lastMessage}</Text>
+            ) : localizedLastSyncMessage ? (
+              <Text style={styles.syncMessageText}>{localizedLastSyncMessage}</Text>
             ) : (
               <Text style={styles.helperText}>
-                Verified bills sync to your private Supabase records and bill photos
-                upload to the private milk-bills bucket.
+                {t.auth.cloudDefaultHelper}
               </Text>
             )}
 
             {!compact ? (
               <Text style={styles.uuidText} selectable>
-                Farmer User ID: {user.id}
+                {format(t.auth.farmerUserId, { id: user.id })}
               </Text>
             ) : null}
 
             {!compact && unassignedOfflineCount > 0 ? (
               <View style={styles.unassignedBox}>
                 <Text style={styles.unassignedText}>
-                  {unassignedOfflineCount} offline bill(s) on this device have no
-                  farmer account assigned yet.
+                  {format(t.auth.unassignedBills, { count: unassignedOfflineCount })}
                 </Text>
                 <AppButton
-                  label={`Assign & Sync ${unassignedOfflineCount} Offline Bill(s)`}
+                  label={format(t.auth.assignAndSync, { count: unassignedOfflineCount })}
                   icon="account-arrow-right-outline"
                   variant="secondary"
                   loading={cloudSync.isSyncing}
@@ -262,12 +266,12 @@ export function SupabaseAccountCard({
               <AppButton
                 label={
                   cloudSync.isSyncing
-                    ? 'Syncing with Supabase...'
+                    ? t.auth.syncingSupabase
                     : dashboard.failedSyncCount > 0
-                      ? 'Retry Failed Syncs'
+                      ? t.auth.retryFailedSyncs
                       : pendingOrFailed > 0
-                        ? `Sync ${pendingOrFailed} Pending Bill(s)`
-                        : 'Sync Now with Cloud'
+                        ? format(t.auth.syncPendingBills, { count: pendingOrFailed })
+                        : t.auth.syncNowCloud
                 }
                 icon="cloud-sync-outline"
                 variant={dashboard.failedSyncCount > 0 ? 'primary' : 'success'}
@@ -279,14 +283,14 @@ export function SupabaseAccountCard({
 
             {onSignedInAction ? (
               <AppButton
-                label={signedInActionLabel}
+                label={signedInActionLabel ?? t.welcome.openDashboardA11y}
                 icon="view-dashboard-outline"
                 onPress={onSignedInAction}
               />
             ) : null}
 
             <AppButton
-              label="Sign Out"
+              label={t.auth.signOutAction}
               icon="logout"
               variant="outline"
               disabled={isBusy || cloudSync.isSyncing}
@@ -298,12 +302,11 @@ export function SupabaseAccountCard({
         <View style={styles.actionsWrap}>
           {!compact ? (
             <Text style={styles.helperText}>
-              Sign in with Google through Supabase Auth to back up verified bills and
-              scanned receipts under your own private farmer account.
+              {t.auth.helperSignedOut}
             </Text>
           ) : null}
           <AppButton
-            label={isAuthBusy ? 'Connecting to Google...' : 'Continue with Google'}
+            label={isAuthBusy ? t.welcome.connectingGoogle : t.welcome.continueWithGoogle}
             icon="google"
             loading={isAuthBusy}
             disabled={isBusy || !supabaseConfig.isConfigured}

@@ -7,6 +7,7 @@ import { ScreenContainer } from '@/components/ScreenContainer';
 import { ErrorState, LoadingState } from '@/components/StateView';
 import { Spacing } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
+import { useLanguage } from '@/context/LanguageContext';
 
 function pickParam(value: string | string[] | undefined): string | undefined {
   if (typeof value === 'string') return value;
@@ -17,6 +18,7 @@ function pickParam(value: string | string[] | undefined): string | undefined {
 export default function AuthCallbackRoute() {
   const router = useRouter();
   const rawParams = useLocalSearchParams();
+  const { t } = useLanguage();
 
   const callbackParams = useMemo(() => {
     const out: Record<string, string> = {};
@@ -101,7 +103,7 @@ export default function AuthCallbackRoute() {
   if (isWaiting || isSignedIn) {
     return (
       <ScreenContainer edges={['top', 'bottom']}>
-        <LoadingState message="Completing Google sign-in..." />
+        <LoadingState message={t.auth.completingSignIn} />
       </ScreenContainer>
     );
   }
@@ -110,15 +112,12 @@ export default function AuthCallbackRoute() {
     <ScreenContainer edges={['top', 'bottom']}>
       <View style={styles.errorContainer}>
         <ErrorState
-          title="Google Sign-In Failed"
-          message={
-            errorMessage ??
-            'Unable to complete Google authentication. Please try again.'
-          }
+          title={t.auth.signInFailedTitle}
+          message={errorMessage ?? t.auth.signInFailedDefault}
           onRetry={() => void signInWithGoogle()}
         />
         <AppButton
-          label="Back to Welcome"
+          label={t.auth.backToWelcome}
           icon="arrow-left"
           variant="outline"
           onPress={() => {

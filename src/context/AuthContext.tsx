@@ -6,10 +6,12 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 
 import { useDairy } from '@/context/DairyContext';
+import { useLanguage } from '@/context/LanguageContext';
 import {
   getSupabaseConfigStatus,
   registerSupabaseAppStateRefresh,
@@ -52,6 +54,11 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const { syncSupabaseAccountMetadata } = useDairy();
+  const { t, format } = useLanguage();
+  const authStringsRef = useRef(t.auth);
+  useEffect(() => {
+    authStringsRef.current = t.auth;
+  }, [t.auth]);
 
   const [session, setSession] = useState<Session | null>(null);
   const [isRestoring, setIsRestoring] = useState<boolean>(supabase !== null);
@@ -79,7 +86,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (completed.cancelled) {
         setAuthStatus('cancelled');
         setErrorMessage(null);
-        setStatusMessage('Google Sign-In was cancelled.');
+        setStatusMessage(t.auth.cancelled);
         return;
       }
 
@@ -97,13 +104,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setErrorMessage(null);
         setStatusMessage(
           mapped?.email
-            ? `Signed in as ${mapped.email}`
-            : 'Signed in with Google.'
+            ? format(t.auth.signedInAsEmail, { email: mapped.email })
+            : t.auth.signedInGeneric
         );
         await syncUserToLocalDb(completed.session);
       }
     },
-    [syncUserToLocalDb]
+    [syncUserToLocalDb, t.auth.cancelled, t.auth.signedInAsEmail, t.auth.signedInGeneric, format]
   );
 
   useEffect(() => {
@@ -143,7 +150,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       } catch (err) {
         if (!cancelled) {
           setErrorMessage(
-            err instanceof Error ? err.message : 'Unable to restore cloud session.'
+            err instanceof Error ? err.message : authStringsRef.current.unableRestore
           );
         }
       } finally {
@@ -180,7 +187,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             setErrorMessage(
               err instanceof Error
                 ? err.message
-                : 'Unable to complete Google sign-in.'
+                : authStringsRef.current.unableComplete
             );
           }
         })
@@ -216,26 +223,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (result.status === 'success' && newSession) {
       setSession(newSession);
       setAuthStatus('success');
-      setStatusMessage(result.message ?? 'Signed in with Google.');
+      setStatusMessage(result.message ?? t.auth.signedInGeneric);
       await syncUserToLocalDb(newSession);
       return result;
     }
 
     if (result.status === 'redirecting') {
-      setStatusMessage(result.message ?? 'Redirecting to Google Sign-In...');
+      setStatusMessage(result.message ?? t.auth.redirecting);
       return result;
     }
 
     if (result.status === 'cancelled') {
       setAuthStatus('cancelled');
-      setStatusMessage(result.message ?? 'Google Sign-In was cancelled.');
+      setStatusMessage(result.message ?? t.auth.cancelled);
       return result;
     }
 
     setAuthStatus('error');
-    setErrorMessage(result.message ?? 'Google Sign-In failed.');
+    setErrorMessage(result.message ?? t.auth.failedGeneric);
     return result;
-  }, [syncUserToLocalDb]);
+  }, [syncUserToLocalDb, t.auth.cancelled, t.auth.failedGeneric, t.auth.redirecting, t.auth.signedInGeneric]);
 
   const signOut = useCallback(async (): Promise<void> => {
     setAuthStatus('loading');
@@ -251,9 +258,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     setSession(null);
     setAuthStatus('idle');
-    setStatusMessage('Signed out from Supabase account.');
+    setStatusMessage(t.auth.signedOut);
     await syncUserToLocalDb(null);
-  }, [syncUserToLocalDb]);
+  }, [syncUserToLocalDb, t.auth.signedOut]);
 
   const clearFeedback = useCallback(() => {
     setStatusMessage(null);

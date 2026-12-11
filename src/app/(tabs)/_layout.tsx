@@ -4,9 +4,11 @@ import React from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Palette } from '@/constants/theme';
+import { useLanguage } from '@/context/LanguageContext';
 
 export default function TabsLayout() {
   const insets = useSafeAreaInsets();
+  const { t } = useLanguage();
   const bottomInset = Math.max(insets.bottom, 8);
 
   return (
@@ -29,14 +31,17 @@ export default function TabsLayout() {
           shadowRadius: 8,
         },
         tabBarLabelStyle: {
-          fontSize: 11.5,
+          fontSize: 11,
           fontWeight: '600',
+        },
+        tabBarItemStyle: {
+          paddingHorizontal: 2,
         },
       }}>
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Home',
+          title: t.tabs.home,
           tabBarIcon: ({ focused }) => (
             <MaterialCommunityIcons
               name={focused ? 'home-variant' : 'home-variant-outline'}
@@ -49,7 +54,7 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="history"
         options={{
-          title: 'History',
+          title: t.tabs.history,
           tabBarIcon: ({ focused }) => (
             <MaterialCommunityIcons
               name="history"
@@ -62,7 +67,7 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="analytics"
         options={{
-          title: 'Analytics',
+          title: t.tabs.analytics,
           tabBarIcon: ({ focused }) => (
             <MaterialCommunityIcons
               name="chart-bar"
@@ -75,7 +80,7 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="profile"
         options={{
-          title: 'Profile',
+          title: t.tabs.profile,
           tabBarIcon: ({ focused }) => (
             <MaterialCommunityIcons
               name={focused ? 'account-circle' : 'account-circle-outline'}

@@ -8,6 +8,7 @@ import {
 } from 'react-native';
 
 import { Palette, Radii, Spacing, TouchTargets, Typography } from '@/constants/theme';
+import { useLanguage } from '@/context/LanguageContext';
 
 interface FormFieldProps {
   label: string;
@@ -34,6 +35,7 @@ export function FormField({
   editable = true,
   multiline = false,
 }: FormFieldProps) {
+  const { t } = useLanguage();
   const showAttention = !error && Boolean(attentionBadge);
 
   return (
@@ -42,11 +44,11 @@ export function FormField({
         <Text style={styles.label}>{label}</Text>
         {attentionBadge === 'missing' ? (
           <View style={styles.attentionPill}>
-            <Text style={styles.attentionPillText}>Enter from bill</Text>
+            <Text style={styles.attentionPillText}>{t.review.enterFromBill}</Text>
           </View>
         ) : attentionBadge === 'uncertain' ? (
           <View style={styles.attentionPill}>
-            <Text style={styles.attentionPillText}>Check OCR</Text>
+            <Text style={styles.attentionPillText}>{t.review.checkOcr}</Text>
           </View>
         ) : null}
       </View>

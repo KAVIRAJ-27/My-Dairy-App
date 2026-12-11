@@ -4,6 +4,7 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Palette, Radii, Spacing, TouchTargets, Typography } from '@/constants/theme';
+import { useLanguage } from '@/context/LanguageContext';
 
 interface AppHeaderProps {
   title: string;
@@ -23,6 +24,7 @@ export function AppHeader({
   variant = 'blue',
 }: AppHeaderProps) {
   const router = useRouter();
+  const { t } = useLanguage();
   const isBlue = variant === 'blue';
 
   const handleBack = () => {
@@ -44,7 +46,7 @@ export function AppHeader({
           <Pressable
             onPress={handleBack}
             accessibilityRole="button"
-            accessibilityLabel="Go back"
+            accessibilityLabel={t.common.goBack}
             style={({ pressed }) => [
               styles.backButton,
               isBlue ? styles.backButtonBlue : styles.backButtonWhite,

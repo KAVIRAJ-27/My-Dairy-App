@@ -25,7 +25,11 @@ import {
   mapSupabaseRowToLocalInput,
   toDbSession,
 } from '@/services/syncMapper';
-import type { MilkBillRecord } from '@/types/dairy';
+import type {
+  MilkBillRecord,
+  SyncOutcomeCode,
+  SyncOutcomeMetadata,
+} from '@/types/dairy';
 import type { Database } from '@/types/database';
 
 type SupabaseMilkRow = Database['public']['Tables']['milk_records']['Row'];
@@ -36,8 +40,56 @@ export interface SyncRunResult {
   pulledCount: number;
   failedCount: number;
   skippedOffline: boolean;
+  outcomeCode: SyncOutcomeCode;
   message: string;
   errorMessage: string | null;
+}
+
+export function buildLocalizedSyncMessage(
+  outcome: SyncOutcomeMetadata,
+  syncStrings: {
+    notConfigured: string;
+    offlineQueued: string;
+    upToDate: string;
+    completeSummary: string;
+    partialFailed: string;
+    failed: string;
+    uploadedPart: string;
+    pulledPart: string;
+    deletedPart: string;
+  },
+  formatFn: (tpl: string, vars?: Record<string, string | number>) => string
+): string {
+  switch (outcome.code) {
+    case 'not_configured':
+      return syncStrings.notConfigured;
+    case 'offline':
+      return syncStrings.offlineQueued;
+    case 'up_to_date':
+      return syncStrings.upToDate;
+    case 'partial_failed':
+      return formatFn(syncStrings.partialFailed, {
+        pushed: outcome.pushedCount,
+        failed: outcome.failedCount,
+      });
+    case 'complete': {
+      const parts: string[] = [];
+      if (outcome.pushedCount > 0) {
+        parts.push(formatFn(syncStrings.uploadedPart, { count: outcome.pushedCount }));
+      }
+      if (outcome.pulledCount > 0) {
+        parts.push(formatFn(syncStrings.pulledPart, { count: outcome.pulledCount }));
+      }
+      if (outcome.deletedCount > 0) {
+        parts.push(formatFn(syncStrings.deletedPart, { count: outcome.deletedCount }));
+      }
+      return parts.length > 0
+        ? formatFn(syncStrings.completeSummary, { details: parts.join(', ') })
+        : syncStrings.upToDate;
+    }
+    case 'failed':
+      return syncStrings.failed;
+  }
 }
 
 let activeSyncPromise: Promise<SyncRunResult> | null = null;
@@ -464,6 +516,7 @@ export async function runFullCloudSync(
         pulledCount: 0,
         failedCount: 0,
         skippedOffline: false,
+        outcomeCode: 'not_configured',
         message: 'Supabase is not configured.',
         errorMessage: config.missingReason,
       };
@@ -477,6 +530,7 @@ export async function runFullCloudSync(
         pulledCount: 0,
         failedCount: 0,
         skippedOffline: true,
+        outcomeCode: 'offline',
         message: 'Offline — records are saved locally and will sync automatically when online.',
         errorMessage: null,
       };
@@ -523,12 +577,20 @@ export async function runFullCloudSync(
             ? `Cloud sync complete (${summaryParts.join(', ')}).`
             : 'All records are up to date.';
 
+      const outcomeCode: SyncOutcomeCode =
+        failedCount > 0
+          ? 'partial_failed'
+          : summaryParts.length > 0
+            ? 'complete'
+            : 'up_to_date';
+
       return {
         pushedCount,
         deletedCount,
         pulledCount,
         failedCount,
         skippedOffline: false,
+        outcomeCode,
         message,
         errorMessage: firstError,
       };
@@ -541,6 +603,7 @@ export async function runFullCloudSync(
         pulledCount: 0,
         failedCount: 0,
         skippedOffline: false,
+        outcomeCode: 'failed',
         message: 'Cloud synchronization failed.',
         errorMessage,
       };

@@ -29,6 +29,8 @@ import {
 } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { useDairy } from '@/context/DairyContext';
+import { useLanguage } from '@/context/LanguageContext';
+import { getLocalizedMilkType, getLocalizedShift } from '@/i18n';
 import { formatCurrency, formatShortDate } from '@/services/analytics';
 import { getMilkRecordById } from '@/services/database';
 import { doesLocalBillImageExist } from '@/services/imageStorage';
@@ -151,6 +153,7 @@ function SummaryFieldRow({
   highlightValue = false,
   onPress,
 }: SummaryFieldRowProps) {
+  const { t } = useLanguage();
   const isMissing = !value.trim();
 
   return (
@@ -176,21 +179,21 @@ function SummaryFieldRow({
           numberOfLines={2}>
           {isMissing
             ? optionalField
-              ? 'Not printed on bill'
-              : 'Not found — tap Edit'
+              ? t.review.notPrinted
+              : t.review.notFoundTapEdit
             : value}
         </Text>
         {tier === 'low' ? (
           <View style={[styles.rowWarningPill, styles.rowLowPill]}>
-            <Text style={[styles.rowWarningText, styles.rowLowText]}>Low OCR</Text>
+            <Text style={[styles.rowWarningText, styles.rowLowText]}>{t.review.lowOcr}</Text>
           </View>
         ) : badge === 'uncertain' || tier === 'medium' ? (
           <View style={styles.rowWarningPill}>
-            <Text style={styles.rowWarningText}>Verify</Text>
+            <Text style={styles.rowWarningText}>{t.review.verify}</Text>
           </View>
         ) : badge === 'missing' ? (
           <View style={styles.rowWarningPill}>
-            <Text style={styles.rowWarningText}>Missing</Text>
+            <Text style={styles.rowWarningText}>{t.review.missing}</Text>
           </View>
         ) : null}
       </View>
@@ -227,6 +230,7 @@ function ReviewBillForm({
 }: ReviewBillFormProps) {
   const router = useRouter();
   const { isSignedIn, user, supabaseConfig } = useAuth();
+  const { t, format } = useLanguage();
   const today = getTodayIso();
   const extraction = scanDraft?.extraction ?? null;
   const isOcrMode = Boolean(scanDraft);
@@ -442,41 +446,41 @@ function ReviewBillForm({
     const nextErrors: FormErrors = {};
 
     if (!/^\d{4}-\d{2}-\d{2}$/.test(collectionDate.trim())) {
-      nextErrors.collectionDate = 'Use YYYY-MM-DD format (e.g. 2026-12-08).';
+      nextErrors.collectionDate = t.review.validations.invalidDate;
     }
 
     const qty = Number(quantityLiters);
     if (!quantityLiters.trim() || !Number.isFinite(qty) || qty <= 0 || qty > 5000) {
-      nextErrors.quantityLiters = 'Enter milk quantity between 0.05 and 5000 L.';
+      nextErrors.quantityLiters = t.review.validations.invalidQuantity;
     }
 
     const fat = Number(fatPercent);
     if (!fatPercent.trim() || !Number.isFinite(fat) || fat <= 0 || fat > 20) {
-      nextErrors.fatPercent = 'Enter Fat % between 0.1 and 20.';
+      nextErrors.fatPercent = t.review.validations.invalidFat;
     }
 
     const snf = Number(snfPercent);
     if (!snfPercent.trim() || !Number.isFinite(snf) || snf <= 0 || snf > 20) {
-      nextErrors.snfPercent = 'Enter SNF % between 0.1 and 20.';
+      nextErrors.snfPercent = t.review.validations.invalidSnf;
     }
 
     if (proteinPercent.trim()) {
       const protein = Number(proteinPercent);
       if (!Number.isFinite(protein) || protein <= 0 || protein > 15) {
-        nextErrors.proteinPercent = 'Enter valid Protein % or leave blank.';
+        nextErrors.proteinPercent = t.review.validations.invalidProtein;
       }
     }
 
     if (ratePerLiter.trim()) {
       const rate = Number(ratePerLiter);
       if (!Number.isFinite(rate) || rate <= 0 || rate > 500) {
-        nextErrors.ratePerLiter = 'Enter valid rate per liter or leave blank.';
+        nextErrors.ratePerLiter = t.review.validations.invalidRate;
       }
     }
 
     const total = Number(totalAmount);
     if (!totalAmount.trim() || !Number.isFinite(total) || total <= 0) {
-      nextErrors.totalAmount = 'Enter printed payment amount greater than 0.';
+      nextErrors.totalAmount = t.review.validations.invalidTotal;
     }
 
     setErrors(nextErrors);
@@ -538,11 +542,11 @@ function ReviewBillForm({
       }
 
       Alert.alert(
-        'Saved Locally',
-        'Verified milk bill details and receipt reference have been saved in SQLite.',
+        t.review.alerts.savedTitle,
+        t.review.alerts.savedMessage,
         [
           {
-            text: 'OK',
+            text: t.common.ok,
             onPress: () => {
               router.replace('/(tabs)/history');
             },
@@ -551,10 +555,10 @@ function ReviewBillForm({
       );
     } catch (err) {
       Alert.alert(
-        'Save Failed',
+        t.review.alerts.saveFailedTitle,
         err instanceof Error
-          ? `${err.message} Your scanned bill image is still preserved.`
-          : 'Unable to save milk bill. Your scanned image is preserved.'
+          ? format(t.review.alerts.saveFailedPreserve, { error: err.message })
+          : t.review.alerts.saveFailedDefault
       );
     } finally {
       setSaving(false);
@@ -578,11 +582,16 @@ function ReviewBillForm({
 
     if (duplicate) {
       Alert.alert(
-        'Possible Duplicate Bill',
-        `A record (${duplicate.billNumber} on ${duplicate.collectionDate}, ${duplicate.shift}) with ${formatCurrency(duplicate.totalAmount, profile.currencySymbol)} already exists. Save anyway?`,
+        t.review.alerts.duplicateTitle,
+        format(t.review.alerts.duplicateMessage, {
+          billNo: duplicate.billNumber,
+          date: duplicate.collectionDate,
+          shift: getLocalizedShift(duplicate.shift, t),
+          amount: formatCurrency(duplicate.totalAmount, profile.currencySymbol),
+        }),
         [
-          { text: 'Cancel', style: 'cancel' },
-          { text: 'Save Anyway', onPress: () => void performSave() },
+          { text: t.common.cancel, style: 'cancel' },
+          { text: t.review.alerts.saveAnyway, onPress: () => void performSave() },
         ]
       );
       return;
@@ -590,11 +599,17 @@ function ReviewBillForm({
 
     if (isOcrMode) {
       Alert.alert(
-        'Confirm Bill Details',
-        `Save verified bill ${billNumber.trim()} (${quantityLiters.trim()} L, Fat ${fatPercent.trim()}%, SNF ${snfPercent.trim()}%, Total ${formatCurrency(total, profile.currencySymbol)}) to SQLite?`,
+        t.review.alerts.confirmTitle,
+        format(t.review.alerts.confirmMessage, {
+          billNo: billNumber.trim(),
+          qty: quantityLiters.trim(),
+          fat: fatPercent.trim(),
+          snf: snfPercent.trim(),
+          amount: formatCurrency(total, profile.currencySymbol),
+        }),
         [
-          { text: 'Review Again', style: 'cancel' },
-          { text: 'Confirm & Save', onPress: () => void performSave() },
+          { text: t.review.alerts.reviewAgain, style: 'cancel' },
+          { text: t.review.alerts.confirmSave, onPress: () => void performSave() },
         ]
       );
       return;
@@ -607,12 +622,12 @@ function ReviewBillForm({
     if (!existingRecord) return;
 
     Alert.alert(
-      'Delete Bill Record?',
-      `Remove ${existingRecord.billNumber} and any attached local receipt photo?`,
+      t.review.alerts.deleteTitle,
+      format(t.review.alerts.deleteMessage, { billNo: existingRecord.billNumber }),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: t.common.cancel, style: 'cancel' },
         {
-          text: 'Delete',
+          text: t.common.delete,
           style: 'destructive',
           onPress: async () => {
             try {
@@ -624,14 +639,35 @@ function ReviewBillForm({
               }
             } catch (err) {
               Alert.alert(
-                'Delete Failed',
-                err instanceof Error ? err.message : 'Could not delete record.'
+                t.review.alerts.deleteFailedTitle,
+                err instanceof Error ? err.message : t.review.alerts.deleteFailedDefault
               );
             }
           },
         },
       ]
     );
+  };
+
+  const localizeOcrWarning = (warning: string): string => {
+    if (warning.startsWith('No readable text was detected')) {
+      return t.review.warnings.noReadableText;
+    }
+    if (warning.startsWith('Multiple milk slips')) {
+      return format(t.review.warnings.multiSlip, {
+        count: extraction?.multiReceiptCount ?? 2,
+      });
+    }
+    if (warning.startsWith('Extracted Total Amount differs noticeably')) {
+      return t.review.warnings.totalMismatch;
+    }
+    if (warning.startsWith('This photo appears to be a retail')) {
+      return t.review.warnings.nonDairy;
+    }
+    if (warning.startsWith('Could not clearly confirm a dairy society bill layout')) {
+      return t.review.warnings.unconfirmedLayout;
+    }
+    return warning;
   };
 
   const parsedTotal = Number(totalAmount);
@@ -652,7 +688,7 @@ function ReviewBillForm({
               <MaterialCommunityIcons name="check" size={16} color={Palette.white} />
             </View>
             <Text style={styles.successPillText}>
-              Details extracted successfully!
+              {t.review.extractedSuccess}
             </Text>
           </View>
         ) : isOcrMode ? (
@@ -665,7 +701,7 @@ function ReviewBillForm({
             <Text style={styles.warningPillText}>
               {scanDraft?.ocrError
                 ? scanDraft.ocrError
-                : 'Some OCR fields are missing or uncertain. Highlighted fields need your check.'}
+                : t.review.ocrAttentionFallback}
             </Text>
           </View>
         ) : existingRecord?.isDemo ? (
@@ -676,7 +712,7 @@ function ReviewBillForm({
               color={Palette.warning}
             />
             <Text style={styles.warningPillText}>
-              Sample demo bill (local only). Edits save directly to your phone SQLite.
+              {t.review.demoNotice}
             </Text>
           </View>
         ) : isNewManualMode ? (
@@ -687,12 +723,12 @@ function ReviewBillForm({
               color={Palette.primary}
             />
             <Text style={styles.infoPillText}>
-              Enter the printed bill details from your milk society receipt.
+              {t.review.manualNotice}
             </Text>
           </View>
         ) : null}
 
-        {isOcrMode && extraction?.detectedFormatLabel ? (
+        {isOcrMode && (extraction?.detectedFormat || extraction?.detectedFormatLabel) ? (
           <View
             style={[
               styles.formatPill,
@@ -718,7 +754,11 @@ function ReviewBillForm({
                   color: Palette.danger,
                 },
               ]}>
-              Format: {extraction.detectedFormatLabel}
+              {format(t.review.formatLabel, {
+                format: extraction.detectedFormat
+                  ? t.review.formats[extraction.detectedFormat]
+                  : (extraction.detectedFormatLabel ?? ''),
+              })}
             </Text>
           </View>
         ) : null}
@@ -730,7 +770,9 @@ function ReviewBillForm({
               size={18}
               color={Palette.warning}
             />
-            <Text style={styles.warningPillText}>{warning}</Text>
+            <Text style={styles.warningPillText}>
+              {localizeOcrWarning(warning)}
+            </Text>
           </View>
         ))}
 
@@ -739,7 +781,7 @@ function ReviewBillForm({
           <View style={[styles.summarySheetCard, CardShadow]}>
             <View style={styles.summaryGroup}>
               <SummaryFieldRow
-                label="Farmer ID"
+                label={t.review.farmerId}
                 value={farmerCode}
                 optionalField
                 tier={getFieldTier('farmerCode', farmerCode)}
@@ -747,7 +789,7 @@ function ReviewBillForm({
                 onPress={() => setIsEditing(true)}
               />
               <SummaryFieldRow
-                label="Farmer Name"
+                label={t.review.farmerName}
                 value={farmerName}
                 optionalField
                 tier={getFieldTier('farmerName', farmerName)}
@@ -755,7 +797,7 @@ function ReviewBillForm({
                 onPress={() => setIsEditing(true)}
               />
               <SummaryFieldRow
-                label="Society"
+                label={t.review.society}
                 value={societyName}
                 optionalField
                 tier={getFieldTier('societyName', societyName)}
@@ -763,10 +805,10 @@ function ReviewBillForm({
                 onPress={() => setIsEditing(true)}
               />
               <SummaryFieldRow
-                label="Bill Date"
+                label={t.review.billDate}
                 value={
                   collectionDate.trim()
-                    ? formatShortDate(collectionDate.trim())
+                    ? formatShortDate(collectionDate.trim(), t.monthsShort)
                     : ''
                 }
                 tier={getFieldTier('collectionDate', collectionDate)}
@@ -774,8 +816,8 @@ function ReviewBillForm({
                 onPress={() => setIsEditing(true)}
               />
               <SummaryFieldRow
-                label="Session"
-                value={`${shift} (${milkType})`}
+                label={t.review.session}
+                value={`${getLocalizedShift(shift, t)} (${getLocalizedMilkType(milkType, t)})`}
                 tier={getFieldTier('shift', shift)}
                 badge={
                   isOcrMode &&
@@ -787,7 +829,7 @@ function ReviewBillForm({
                 onPress={() => setIsEditing(true)}
               />
               <SummaryFieldRow
-                label="Bill No."
+                label={t.review.billNo}
                 value={billNumber}
                 optionalField
                 tier={getFieldTier('billNumber', billNumber)}
@@ -800,7 +842,7 @@ function ReviewBillForm({
 
             <View style={styles.summaryGroup}>
               <SummaryFieldRow
-                label="Quantity"
+                label={t.review.quantity}
                 value={quantityLiters.trim() ? `${quantityLiters.trim()} L` : ''}
                 highlightValue
                 tier={getFieldTier('quantityLiters', quantityLiters)}
@@ -808,21 +850,21 @@ function ReviewBillForm({
                 onPress={() => setIsEditing(true)}
               />
               <SummaryFieldRow
-                label="Fat"
+                label={t.review.fat}
                 value={fatPercent.trim() ? `${fatPercent.trim()} %` : ''}
                 tier={getFieldTier('fatPercent', fatPercent)}
                 badge={getAttentionBadge('fatPercent', fatPercent)}
                 onPress={() => setIsEditing(true)}
               />
               <SummaryFieldRow
-                label="SNF"
+                label={t.review.snf}
                 value={snfPercent.trim() ? `${snfPercent.trim()} %` : ''}
                 tier={getFieldTier('snfPercent', snfPercent)}
                 badge={getAttentionBadge('snfPercent', snfPercent)}
                 onPress={() => setIsEditing(true)}
               />
               <SummaryFieldRow
-                label="Protein"
+                label={t.review.protein}
                 value={
                   proteinPercent.trim()
                     ? `${proteinPercent.trim()} %`
@@ -839,7 +881,7 @@ function ReviewBillForm({
                 onPress={() => setIsEditing(true)}
               />
               <SummaryFieldRow
-                label="Water"
+                label={t.review.water}
                 value={waterValue.trim()}
                 optionalField
                 tier={getFieldTier('waterStatus', waterValue)}
@@ -851,7 +893,7 @@ function ReviewBillForm({
 
             <View style={styles.summaryGroup}>
               <SummaryFieldRow
-                label="Rate"
+                label={t.review.rate}
                 value={
                   ratePerLiter.trim()
                     ? `${profile.currencySymbol} ${ratePerLiter.trim()} / L`
@@ -868,7 +910,7 @@ function ReviewBillForm({
                 onPress={() => setIsEditing(true)}
               />
               <SummaryFieldRow
-                label="Amount"
+                label={t.review.amount}
                 value={
                   displayTotal > 0
                     ? formatCurrency(displayTotal, profile.currencySymbol)
@@ -885,30 +927,30 @@ function ReviewBillForm({
           /* Editable Form Mode */
           <>
             <View style={[styles.sectionCard, CardShadow]}>
-              <Text style={styles.sectionTitle}>Bill & Farmer Details</Text>
+              <Text style={styles.sectionTitle}>{t.review.billFarmerSection}</Text>
 
               <View style={styles.rowFields}>
                 <View style={styles.halfField}>
                   <FormField
-                    label="Farmer ID"
+                    label={t.review.farmerIdLabel}
                     value={farmerCode}
                     onChangeText={(t) => {
                       markFieldEdited('farmerCode');
                       setFarmerCode(t);
                     }}
-                    placeholder="F1025"
+                    placeholder={t.review.placeholders.farmerCode}
                     attentionBadge={getAttentionBadge('farmerCode', farmerCode)}
                   />
                 </View>
                 <View style={styles.halfField}>
                   <FormField
-                    label="Bill Date (YYYY-MM-DD)"
+                    label={t.review.billDateLabel}
                     value={collectionDate}
                     onChangeText={(t) => {
                       markFieldEdited('collectionDate');
                       setCollectionDate(t);
                     }}
-                    placeholder="2026-12-08"
+                    placeholder={t.review.placeholders.date}
                     error={errors.collectionDate}
                     attentionBadge={getAttentionBadge('collectionDate', collectionDate)}
                   />
@@ -916,46 +958,46 @@ function ReviewBillForm({
               </View>
 
               <FormField
-                label="Farmer Name (Optional)"
+                label={t.review.farmerNameOptLabel}
                 value={farmerName}
                 onChangeText={(t) => {
                   markFieldEdited('farmerName');
                   setFarmerName(t);
                 }}
-                placeholder="Farmer name"
+                placeholder={t.review.placeholders.farmerName}
                 attentionBadge={getAttentionBadge('farmerName', farmerName)}
               />
 
               <View style={styles.rowFields}>
                 <View style={styles.halfField}>
                   <FormField
-                    label="Bill / Record No. (Optional)"
+                    label={t.review.billNoOptLabel}
                     value={billNumber}
                     onChangeText={(t) => {
                       markFieldEdited('billNumber');
                       setBillNumber(t);
                     }}
-                    placeholder="If printed"
+                    placeholder={t.review.placeholders.ifPrinted}
                     error={errors.billNumber}
                     attentionBadge={getAttentionBadge('billNumber', billNumber)}
                   />
                 </View>
                 <View style={styles.halfField}>
                   <FormField
-                    label="Society / DCS Name"
+                    label={t.review.societyLabel}
                     value={societyName}
                     onChangeText={(t) => {
                       markFieldEdited('societyName');
                       setSocietyName(t);
                     }}
-                    placeholder="Society name"
+                    placeholder={t.review.placeholders.societyName}
                     error={errors.societyName}
                     attentionBadge={getAttentionBadge('societyName', societyName)}
                   />
                 </View>
               </View>
 
-              <Text style={styles.selectorLabel}>Session</Text>
+              <Text style={styles.selectorLabel}>{t.review.sessionLabel}</Text>
               <View style={styles.chipRow}>
                 {(['Morning', 'Evening'] as const).map((option) => {
                   const selected = shift === option;
@@ -976,14 +1018,14 @@ function ReviewBillForm({
                           styles.choiceChipText,
                           selected && styles.choiceChipTextSelected,
                         ]}>
-                        {option}
+                        {getLocalizedShift(option, t)}
                       </Text>
                     </Pressable>
                   );
                 })}
               </View>
 
-              <Text style={styles.selectorLabel}>Milk Type</Text>
+              <Text style={styles.selectorLabel}>{t.review.milkTypeLabel}</Text>
               <View style={styles.chipRow}>
                 {(['Buffalo', 'Cow', 'Mixed'] as const).map((option) => {
                   const selected = milkType === option;
@@ -1004,7 +1046,7 @@ function ReviewBillForm({
                           styles.choiceChipText,
                           selected && styles.choiceChipTextSelected,
                         ]}>
-                        {option}
+                        {getLocalizedMilkType(option, t)}
                       </Text>
                     </Pressable>
                   );
@@ -1013,12 +1055,12 @@ function ReviewBillForm({
             </View>
 
             <View style={[styles.sectionCard, CardShadow]}>
-              <Text style={styles.sectionTitle}>Milk Quantity, Quality & Payment</Text>
+              <Text style={styles.sectionTitle}>{t.review.qtyQualitySection}</Text>
 
               <View style={styles.rowFields}>
                 <View style={styles.halfField}>
                   <FormField
-                    label="Milk Quantity"
+                    label={t.review.milkQuantityLabel}
                     value={quantityLiters}
                     onChangeText={(t) => {
                       markFieldEdited('quantityLiters');
@@ -1033,13 +1075,13 @@ function ReviewBillForm({
                 </View>
                 <View style={styles.halfField}>
                   <FormField
-                    label="Rate (If Printed)"
+                    label={t.review.rateIfPrintedLabel}
                     value={ratePerLiter}
                     onChangeText={(t) => {
                       markFieldEdited('ratePerLiter');
                       setRatePerLiter(t);
                     }}
-                    placeholder="Optional"
+                    placeholder={t.review.placeholders.optional}
                     unit={`${profile.currencySymbol}/L`}
                     keyboardType="decimal-pad"
                     error={errors.ratePerLiter}
@@ -1051,7 +1093,7 @@ function ReviewBillForm({
               <View style={styles.rowFields}>
                 <View style={styles.halfField}>
                   <FormField
-                    label="Fat"
+                    label={t.review.fatLabel}
                     value={fatPercent}
                     onChangeText={(t) => {
                       markFieldEdited('fatPercent');
@@ -1066,7 +1108,7 @@ function ReviewBillForm({
                 </View>
                 <View style={styles.halfField}>
                   <FormField
-                    label="SNF"
+                    label={t.review.snfLabel}
                     value={snfPercent}
                     onChangeText={(t) => {
                       markFieldEdited('snfPercent');
@@ -1084,13 +1126,13 @@ function ReviewBillForm({
               <View style={styles.rowFields}>
                 <View style={styles.halfField}>
                   <FormField
-                    label="Protein (Optional)"
+                    label={t.review.proteinOptLabel}
                     value={proteinPercent}
                     onChangeText={(t) => {
                       markFieldEdited('proteinPercent');
                       setProteinPercent(t);
                     }}
-                    placeholder="If printed"
+                    placeholder={t.review.placeholders.ifPrinted}
                     unit="%"
                     keyboardType="decimal-pad"
                     error={errors.proteinPercent}
@@ -1104,19 +1146,19 @@ function ReviewBillForm({
                 </View>
                 <View style={styles.halfField}>
                   <FormField
-                    label="Water (If Printed)"
+                    label={t.review.waterIfPrintedLabel}
                     value={waterValue}
                     onChangeText={(t) => {
                       markFieldEdited('waterStatus');
                       setWaterValue(t);
                     }}
-                    placeholder="Nil or %"
+                    placeholder={t.review.placeholders.nilOrPct}
                   />
                 </View>
               </View>
 
               <FormField
-                label="Amount"
+                label={t.review.amountLabel}
                 value={totalAmount}
                 onChangeText={(t) => {
                   markFieldEdited('totalAmount');
@@ -1130,10 +1172,10 @@ function ReviewBillForm({
               />
 
               <FormField
-                label="Notes (Optional)"
+                label={t.review.notesOptLabel}
                 value={notes}
                 onChangeText={setNotes}
-                placeholder="Any remarks on quality or deduction"
+                placeholder={t.review.placeholders.notes}
                 multiline
               />
             </View>
@@ -1144,7 +1186,7 @@ function ReviewBillForm({
         {hasAnyReceiptSource ? (
           <View style={[styles.sectionCard, CardShadow]}>
             <View style={styles.imageHeaderRow}>
-              <Text style={styles.sectionTitle}>Scanned Bill Photo</Text>
+              <Text style={styles.sectionTitle}>{t.review.scannedBillPhoto}</Text>
               {displayImageUri ? (
                 <Pressable
                   onPress={() => setShowImageModal(true)}
@@ -1155,7 +1197,7 @@ function ReviewBillForm({
                     size={16}
                     color={Palette.primary}
                   />
-                  <Text style={styles.zoomBtnText}>Enlarge</Text>
+                  <Text style={styles.zoomBtnText}>{t.review.enlarge}</Text>
                 </Pressable>
               ) : null}
             </View>
@@ -1164,7 +1206,7 @@ function ReviewBillForm({
               <Pressable
                 onPress={() => setShowImageModal(true)}
                 accessibilityRole="button"
-                accessibilityLabel="Enlarge scanned milk bill photo">
+                accessibilityLabel={t.review.enlargeA11y}>
                 <Image
                   source={{ uri: displayImageUri }}
                   style={styles.receiptPreview}
@@ -1180,10 +1222,10 @@ function ReviewBillForm({
                 />
                 <Text style={styles.missingImageText}>
                   {loadingCloudImage
-                    ? 'Loading your private receipt photo from cloud...'
+                    ? t.review.loadingCloudPhoto
                     : remoteReceiptPath && !isSignedIn
-                      ? 'Sign in with Google to view your private cloud receipt image.'
-                      : 'Private receipt image is unavailable offline.'}
+                      ? t.review.signInToViewCloudPhoto
+                      : t.review.unavailableOfflinePhoto}
                 </Text>
               </View>
             )}
@@ -1195,7 +1237,7 @@ function ReviewBillForm({
                   accessibilityRole="button"
                   style={styles.rawTextToggle}>
                   <Text style={styles.rawTextToggleLabel}>
-                    {showRawText ? 'Hide Recognized OCR Text' : 'View Recognized OCR Text'}
+                    {showRawText ? t.review.hideRawText : t.review.viewRawText}
                   </Text>
                   <MaterialCommunityIcons
                     name={showRawText ? 'chevron-up' : 'chevron-down'}
@@ -1239,16 +1281,20 @@ function ReviewBillForm({
             />
             <Text style={styles.cloudNoticeText}>
               {existingRecord?.isDemo
-                ? 'Demo sample bill stays local on this device and never uploads to Supabase.'
+                ? t.review.cloudDemoLocal
                 : existingRecord?.syncStatus === 'synced'
-                  ? `Synced to Supabase${existingRecord.receiptImagePath ? ' (with private receipt photo)' : ''}.`
+                  ? (existingRecord.receiptImagePath
+                      ? t.review.cloudSyncedWithPhoto
+                      : t.review.cloudSynced)
                   : existingRecord?.syncStatus === 'failed'
-                    ? `Cloud sync failed: ${existingRecord.syncError ?? 'Please retry when online.'}`
+                    ? format(t.review.cloudFailed, {
+                        error: existingRecord.syncError ?? t.review.cloudRetryDefault,
+                      })
                     : existingRecord?.syncStatus === 'syncing'
-                      ? 'Uploading bill to Supabase...'
+                      ? t.review.cloudUploading
                       : isSignedIn && user && supabaseConfig.isConfigured
-                        ? `Signed in as ${user.email}. Saves locally first and syncs to Supabase automatically.`
-                        : 'Offline / signed-out mode: saves safely to SQLite and syncs when signed in.'}
+                        ? format(t.review.cloudSignedInAuto, { email: user.email })
+                        : t.review.cloudOfflineMode}
             </Text>
           </View>
 
@@ -1258,7 +1304,7 @@ function ReviewBillForm({
           supabaseConfig.isConfigured &&
           existingRecord.syncStatus !== 'synced' ? (
             <AppButton
-              label={retryingSync ? 'Syncing Bill...' : 'Retry Cloud Sync'}
+              label={retryingSync ? t.review.syncingBill : t.review.retryCloudSync}
               icon="cloud-sync-outline"
               variant={existingRecord.syncStatus === 'failed' ? 'primary' : 'secondary'}
               loading={retryingSync}
@@ -1267,7 +1313,7 @@ function ReviewBillForm({
                 try {
                   const res = await onRetrySync(existingRecord.id);
                   if (!res.ok && res.error) {
-                    Alert.alert('Cloud Sync Notice', res.error);
+                    Alert.alert(t.review.cloudSyncNoticeTitle, res.error);
                   }
                 } finally {
                   setRetryingSync(false);
@@ -1287,13 +1333,13 @@ function ReviewBillForm({
             />
           </View>
           <Text style={styles.verifyText}>
-            Please verify the details before saving.
+            {t.review.verifyPrompt}
           </Text>
         </View>
 
         <View style={styles.bottomButtonRow}>
           <AppButton
-            label={isEditing ? 'Summary' : 'Edit'}
+            label={isEditing ? t.review.summaryBtn : t.review.editBtn}
             icon={isEditing ? 'eye-outline' : 'pencil-outline'}
             variant="outline"
             disabled={saving}
@@ -1301,7 +1347,7 @@ function ReviewBillForm({
             style={styles.editBtnFlex}
           />
           <AppButton
-            label={saving ? 'Saving...' : 'Save Record'}
+            label={saving ? t.review.savingBtn : t.review.saveRecordBtn}
             icon="check"
             variant="primary"
             loading={saving}
@@ -1312,7 +1358,7 @@ function ReviewBillForm({
 
         {existingRecord ? (
           <AppButton
-            label="Delete Record"
+            label={t.review.deleteRecordBtn}
             icon="trash-can-outline"
             variant="outline"
             onPress={handleDelete}
@@ -1328,11 +1374,11 @@ function ReviewBillForm({
           onRequestClose={() => setShowImageModal(false)}>
           <View style={styles.modalBackdrop}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Scanned Milk Bill</Text>
+              <Text style={styles.modalTitle}>{t.review.scannedMilkBillModal}</Text>
               <Pressable
                 onPress={() => setShowImageModal(false)}
                 accessibilityRole="button"
-                accessibilityLabel="Close full image preview"
+                accessibilityLabel={t.review.closePreviewA11y}
                 style={styles.modalCloseBtn}>
                 <MaterialCommunityIcons name="close" size={24} color={Palette.white} />
               </Pressable>
@@ -1350,6 +1396,7 @@ function ReviewBillForm({
 }
 
 export default function ReviewBillScreen() {
+  const { t } = useLanguage();
   const router = useRouter();
   const params = useLocalSearchParams<{
     id?: string;
@@ -1396,13 +1443,13 @@ export default function ReviewBillScreen() {
         if (active) {
           setFetchedRecord(fromDb);
           if (!fromDb) {
-            setLoadError('This milk bill record could not be found.');
+            setLoadError(t.review.notFoundError);
           }
         }
       } catch (err) {
         if (active) {
           setLoadError(
-            err instanceof Error ? err.message : 'Unable to open milk bill.'
+            err instanceof Error ? err.message : t.review.openError
           );
         }
       } finally {
@@ -1417,17 +1464,17 @@ export default function ReviewBillScreen() {
     return () => {
       active = false;
     };
-  }, [recordId, records]);
+  }, [recordId, records, t.review.notFoundError, t.review.openError]);
 
   if (draftId && !scanDraft) {
     return (
       <ScreenContainer
         edges={['top', 'bottom']}
-        header={<AppHeader title="Review Details" showBack />}>
+        header={<AppHeader title={t.review.headerTitle} showBack />}>
         <View style={styles.paddedWrap}>
           <ErrorState
-            title="Scan Session Expired"
-            message="This temporary OCR scan draft is no longer in memory. Please scan the bill again."
+            title={t.review.sessionExpiredTitle}
+            message={t.review.sessionExpiredMsg}
             onRetry={() => router.replace('/scan-bill')}
           />
         </View>
@@ -1438,9 +1485,9 @@ export default function ReviewBillScreen() {
   return (
     <ScreenContainer
       edges={['top', 'bottom']}
-      header={<AppHeader title="Review Details" showBack />}>
+      header={<AppHeader title={t.review.headerTitle} showBack />}>
       {loadingRecord ? (
-        <LoadingState message="Loading bill details..." />
+        <LoadingState message={t.review.loadingDetails} />
       ) : loadError ? (
         <View style={styles.paddedWrap}>
           <ErrorState message={loadError} onRetry={() => router.back()} />
@@ -1568,8 +1615,9 @@ const styles = StyleSheet.create({
     backgroundColor: Palette.surfaceMuted,
   },
   summaryLabel: {
-    width: 108,
-    fontSize: 15,
+    width: 118,
+    fontSize: 14.5,
+    lineHeight: 20,
     fontWeight: '500',
     color: Palette.textSecondary,
   },

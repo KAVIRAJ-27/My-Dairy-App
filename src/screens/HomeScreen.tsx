@@ -26,6 +26,7 @@ import {
 } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { useDairy } from '@/context/DairyContext';
+import { useLanguage } from '@/context/LanguageContext';
 import {
   computeMonthlyHeroSummary,
   computeTodayMetrics,
@@ -34,19 +35,20 @@ import {
 } from '@/services/analytics';
 import type { MilkBillRecord } from '@/types/dairy';
 
-function getFarmerFirstName(rawName: string | undefined): string {
+function getFarmerFirstName(rawName: string | undefined, fallbackName: string): string {
   const cleaned = (rawName ?? '')
     .replace(/\(Demo Farmer\)/i, '')
     .trim();
   if (!cleaned) {
-    return 'Farmer';
+    return fallbackName;
   }
-  return cleaned.split(/\s+/)[0] ?? 'Farmer';
+  return cleaned.split(/\s+/)[0] ?? fallbackName;
 }
 
 export default function HomeScreen() {
   const router = useRouter();
   const { isSignedIn, user } = useAuth();
+  const { t, format } = useLanguage();
   const {
     records,
     profile,
@@ -64,12 +66,15 @@ export default function HomeScreen() {
 
   const todayMetrics = useMemo(() => computeTodayMetrics(records), [records]);
   const monthlySummary = useMemo(
-    () => computeMonthlyHeroSummary(records),
-    [records]
+    () => computeMonthlyHeroSummary(records, undefined, t.monthsShort),
+    [records, t.monthsShort]
   );
 
   const recentRecords = useMemo(() => records.slice(0, 2), [records]);
-  const farmerFirstName = getFarmerFirstName(user?.fullName || profile.farmerName);
+  const farmerFirstName = getFarmerFirstName(
+    user?.fullName || profile.farmerName,
+    t.home.defaultFarmerName
+  );
   const pendingOrFailed = dashboard.pendingSyncCount + dashboard.failedSyncCount;
 
   const handleRefresh = async () => {
@@ -104,7 +109,7 @@ export default function HomeScreen() {
               <Pressable
                 onPress={() => setMenuOpen(true)}
                 accessibilityRole="button"
-                accessibilityLabel="Open quick menu"
+                accessibilityLabel={t.home.a11yOpenMenu}
                 style={({ pressed }) => [styles.iconBtn, pressed && styles.pressed]}>
                 <MaterialCommunityIcons name="menu" size={24} color={Palette.white} />
               </Pressable>
@@ -112,7 +117,7 @@ export default function HomeScreen() {
               <Pressable
                 onPress={handleBellPress}
                 accessibilityRole="button"
-                accessibilityLabel="Cloud sync status and profile"
+                accessibilityLabel={t.home.a11yCloudStatus}
                 style={({ pressed }) => [styles.iconBtn, pressed && styles.pressed]}>
                 <MaterialCommunityIcons
                   name={pendingOrFailed > 0 ? 'bell-badge-outline' : 'bell-outline'}
@@ -125,15 +130,15 @@ export default function HomeScreen() {
 
             <View style={styles.greetingBand}>
               <Text style={styles.greetingTitle} numberOfLines={1}>
-                Hello, {farmerFirstName}!
+                {format(t.home.greeting, { name: farmerFirstName })}
               </Text>
               <View style={styles.greetingSubRow}>
                 <Text style={styles.greetingSubtitle} numberOfLines={1}>
-                  Your Dairy Records
+                  {t.home.subtitle}
                 </Text>
                 {dashboard.demoCount > 0 ? (
                   <View style={styles.demoTag}>
-                    <Text style={styles.demoTagText}>Demo Active</Text>
+                    <Text style={styles.demoTagText}>{t.home.demoActive}</Text>
                   </View>
                 ) : isSignedIn ? (
                   <View style={styles.cloudTag}>
@@ -144,10 +149,10 @@ export default function HomeScreen() {
                     />
                     <Text style={styles.cloudTagText}>
                       {cloudSync.isSyncing
-                        ? 'Syncing'
+                        ? t.home.syncingShort
                         : pendingOrFailed > 0
-                          ? `${pendingOrFailed} Pending`
-                          : 'Cloud Synced'}
+                          ? format(t.home.pendingBadge, { count: pendingOrFailed })
+                          : t.home.cloudSynced}
                     </Text>
                   </View>
                 ) : null}
@@ -156,7 +161,7 @@ export default function HomeScreen() {
           </View>
 
           {isLoading ? (
-            <LoadingState message="Loading your milk ledger..." />
+            <LoadingState message={t.home.loadingLedger} />
           ) : error ? (
             <View style={styles.paddedWrap}>
               <ErrorState message={error} onRetry={() => void refreshData()} />
@@ -183,7 +188,7 @@ export default function HomeScreen() {
                       color={Palette.success}
                     />
                   </View>
-                  <Text style={styles.todayLabel}>Today&apos;s Milk</Text>
+                  <Text style={styles.todayLabel}>{t.home.todaysMilk}</Text>
                   <Text
                     style={styles.todayMilkValue}
                     numberOfLines={1}
@@ -198,7 +203,7 @@ export default function HomeScreen() {
                       {profile.currencySymbol}
                     </Text>
                   </View>
-                  <Text style={styles.todayLabel}>Today&apos;s Earnings</Text>
+                  <Text style={styles.todayLabel}>{t.home.todaysEarnings}</Text>
                   <Text
                     style={styles.todayEarningsValue}
                     numberOfLines={1}
@@ -232,23 +237,23 @@ export default function HomeScreen() {
                   <Text style={styles.syncBannerText} numberOfLines={2}>
                     {cloudSync.lastError
                       ? cloudSync.lastError
-                      : `${pendingOrFailed} bill(s) waiting to sync with cloud.`}
+                      : format(t.home.waitingSyncBanner, { count: pendingOrFailed })}
                   </Text>
                   <Text style={styles.syncActionLink}>
-                    {cloudSync.isSyncing ? 'Syncing...' : 'Sync Now'}
+                    {cloudSync.isSyncing ? t.common.syncing : t.common.syncNow}
                   </Text>
                 </Pressable>
               ) : null}
 
               {/* Recent Records */}
               <View style={styles.sectionHeader}>
-                <Text style={styles.sectionTitle}>Recent Records</Text>
+                <Text style={styles.sectionTitle}>{t.home.recentRecords}</Text>
                 <Pressable
                   onPress={() => router.push('/(tabs)/history')}
                   accessibilityRole="button"
                   hitSlop={8}
                   style={styles.viewAllBtn}>
-                  <Text style={styles.viewAllText}>View All</Text>
+                  <Text style={styles.viewAllText}>{t.home.viewAll}</Text>
                   <MaterialCommunityIcons
                     name="arrow-right"
                     size={16}
@@ -260,11 +265,11 @@ export default function HomeScreen() {
               {records.length === 0 ? (
                 <EmptyState
                   icon="receipt-text-outline"
-                  title="No Milk Bills Yet"
-                  message="Scan a milk society bill or enter details manually to start tracking liters and earnings."
-                  actionLabel="Scan Milk Bill"
+                  title={t.home.emptyTitle}
+                  message={t.home.emptyMessage}
+                  actionLabel={t.home.scanMilkBill}
                   onAction={() => router.push('/scan-bill')}
-                  secondaryLabel="Restore Demo Data"
+                  secondaryLabel={t.home.restoreDemoData}
                   onSecondaryAction={() => void restoreDemoData()}
                 />
               ) : (
@@ -286,7 +291,7 @@ export default function HomeScreen() {
                 <Pressable
                   onPress={() => router.push('/scan-bill')}
                   accessibilityRole="button"
-                  accessibilityLabel="Scan Milk Bill"
+                  accessibilityLabel={t.home.scanMilkBill}
                   style={({ pressed }) => [
                     styles.scanButton,
                     CardShadow,
@@ -297,7 +302,9 @@ export default function HomeScreen() {
                     size={22}
                     color={Palette.white}
                   />
-                  <Text style={styles.scanButtonText}>Scan Milk Bill</Text>
+                  <Text style={styles.scanButtonText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>
+                    {t.home.scanMilkBill}
+                  </Text>
                 </Pressable>
 
                 <Pressable
@@ -312,7 +319,7 @@ export default function HomeScreen() {
                     color={Palette.primary}
                   />
                   <Text style={styles.manualEntryLinkText}>
-                    Or enter milk bill manually
+                    {t.home.manualEntryLink}
                   </Text>
                 </Pressable>
               </View>
@@ -328,7 +335,7 @@ export default function HomeScreen() {
                         color={Palette.primary}
                       />
                     </View>
-                    <Text style={styles.monthlyTitle}>Monthly Summary</Text>
+                    <Text style={styles.monthlyTitle}>{t.home.monthlySummary}</Text>
                     <Text style={styles.monthlyPeriodTag}>
                       {monthlySummary.monthLabel}
                     </Text>
@@ -368,7 +375,7 @@ export default function HomeScreen() {
 
                 <View style={styles.monthlyMetricsRow}>
                   <View style={styles.monthlyMetricCol}>
-                    <Text style={styles.monthlyMetricLabel}>Total Milk</Text>
+                    <Text style={styles.monthlyMetricLabel}>{t.home.totalMilk}</Text>
                     <Text style={styles.monthlyMetricValue}>
                       {formatLiters(monthlySummary.totalLiters)}
                     </Text>
@@ -377,7 +384,7 @@ export default function HomeScreen() {
                   <View style={styles.monthlyDivider} />
 
                   <View style={styles.monthlyMetricCol}>
-                    <Text style={styles.monthlyMetricLabel}>Total Earnings</Text>
+                    <Text style={styles.monthlyMetricLabel}>{t.home.totalEarnings}</Text>
                     <Text style={styles.monthlyMetricValue}>
                       {formatCurrency(
                         monthlySummary.totalEarnings,
@@ -402,7 +409,7 @@ export default function HomeScreen() {
           style={styles.modalBackdrop}
           onPress={() => setMenuOpen(false)}>
           <View style={[styles.quickMenuCard, CardShadow]}>
-            <Text style={styles.quickMenuTitle}>Quick Actions</Text>
+            <Text style={styles.quickMenuTitle}>{t.home.quickActions}</Text>
             <Pressable
               style={styles.quickMenuItem}
               onPress={() => {
@@ -414,7 +421,7 @@ export default function HomeScreen() {
                 size={20}
                 color={Palette.primary}
               />
-              <Text style={styles.quickMenuLabel}>Scan Milk Bill</Text>
+              <Text style={styles.quickMenuLabel}>{t.home.scanMilkBill}</Text>
             </Pressable>
             <Pressable
               style={styles.quickMenuItem}
@@ -427,7 +434,7 @@ export default function HomeScreen() {
                 size={20}
                 color={Palette.primary}
               />
-              <Text style={styles.quickMenuLabel}>Manual Bill Entry</Text>
+              <Text style={styles.quickMenuLabel}>{t.home.manualBillEntry}</Text>
             </Pressable>
             <Pressable
               style={styles.quickMenuItem}
@@ -440,7 +447,7 @@ export default function HomeScreen() {
                 size={20}
                 color={Palette.success}
               />
-              <Text style={styles.quickMenuLabel}>Export Records (CSV)</Text>
+              <Text style={styles.quickMenuLabel}>{t.home.exportRecordsCsv}</Text>
             </Pressable>
             <Pressable
               style={styles.quickMenuItem}
@@ -453,7 +460,7 @@ export default function HomeScreen() {
                 size={20}
                 color={Palette.textSecondary}
               />
-              <Text style={styles.quickMenuLabel}>Profile & Settings</Text>
+              <Text style={styles.quickMenuLabel}>{t.home.profileSettings}</Text>
             </Pressable>
           </View>
         </Pressable>
@@ -693,12 +700,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    paddingHorizontal: Spacing.md,
     gap: Spacing.sm,
   },
   scanButtonText: {
     fontSize: 17,
     fontWeight: '700',
     color: Palette.white,
+    flexShrink: 1,
   },
   manualEntryLink: {
     flexDirection: 'row',
@@ -744,6 +753,7 @@ const styles = StyleSheet.create({
     ...Typography.sectionTitle,
     fontSize: 16.5,
     color: Palette.textPrimary,
+    flexShrink: 1,
   },
   monthlyPeriodTag: {
     fontSize: 12,

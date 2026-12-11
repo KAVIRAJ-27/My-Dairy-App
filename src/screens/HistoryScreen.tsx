@@ -26,6 +26,7 @@ import {
 } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { useDairy } from '@/context/DairyContext';
+import { useLanguage } from '@/context/LanguageContext';
 import {
   formatCurrency,
   formatLiters,
@@ -49,6 +50,7 @@ const FILTERS: HistoryFilter[] = [
 export default function HistoryScreen() {
   const router = useRouter();
   const { isSignedIn } = useAuth();
+  const { t, format } = useLanguage();
   const {
     records,
     profile,
@@ -103,16 +105,16 @@ export default function HistoryScreen() {
 
   const activePeriodLabel = useMemo(() => {
     if (showAllDates || !activePeriodKey) {
-      return 'All Dates';
+      return t.history.allDates;
     }
     if (granularity === 'Daily') {
-      return formatShortDate(activePeriodKey);
+      return formatShortDate(activePeriodKey, t.monthsShort);
     }
     if (granularity === 'Monthly') {
-      return formatMonthYearLabel(activePeriodKey);
+      return formatMonthYearLabel(activePeriodKey, t.monthsShort);
     }
     return activePeriodKey;
-  }, [showAllDates, activePeriodKey, granularity]);
+  }, [showAllDates, activePeriodKey, granularity, t.history.allDates, t.monthsShort]);
 
   const filteredRecords = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -222,13 +224,13 @@ export default function HistoryScreen() {
     <ScreenContainer
       header={
         <AppHeader
-          title="My Milk Records"
+          title={t.history.headerTitle}
           rightElement={
             <View style={styles.headerActions}>
               <Pressable
                 onPress={() => setShowFilterBar((prev) => !prev)}
                 accessibilityRole="button"
-                accessibilityLabel="Toggle search and filters"
+                accessibilityLabel={t.history.toggleFiltersA11y}
                 style={({ pressed }) => [
                   styles.iconCircleBtn,
                   showFilterBar && styles.iconCircleBtnActive,
@@ -243,7 +245,11 @@ export default function HistoryScreen() {
               <Pressable
                 onPress={() => setShowAllDates((prev) => !prev)}
                 accessibilityRole="button"
-                accessibilityLabel={showAllDates ? 'Filter by date' : 'Show all dates'}
+                accessibilityLabel={
+                  showAllDates
+                    ? t.history.filterByDateA11y
+                    : t.history.showAllDatesA11y
+                }
                 style={({ pressed }) => [
                   styles.iconCircleBtn,
                   showAllDates && styles.iconCircleBtnActive,
@@ -260,7 +266,7 @@ export default function HistoryScreen() {
         />
       }>
       {isLoading ? (
-        <LoadingState message="Loading milk history..." />
+        <LoadingState message={t.history.loadingHistory} />
       ) : error ? (
         <View style={styles.paddedWrap}>
           <ErrorState message={error} onRetry={() => void refreshData()} />
@@ -284,8 +290,11 @@ export default function HistoryScreen() {
                     style={[
                       styles.segmentTabText,
                       active && styles.segmentTabTextActive,
-                    ]}>
-                    {tab}
+                    ]}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.82}>
+                    {t.history.tabs[tab]}
                   </Text>
                   {active ? <View style={styles.segmentIndicator} /> : null}
                 </Pressable>
@@ -315,7 +324,7 @@ export default function HistoryScreen() {
                       onPress={handleStepOlder}
                       disabled={!canGoOlder}
                       accessibilityRole="button"
-                      accessibilityLabel="Previous period"
+                      accessibilityLabel={t.history.prevPeriodA11y}
                       hitSlop={10}
                       style={[
                         styles.navArrowBtn,
@@ -334,9 +343,11 @@ export default function HistoryScreen() {
                       style={styles.dateCenterBtn}>
                       <Text style={styles.dateCenterText}>{activePeriodLabel}</Text>
                       {showAllDates ? (
-                        <Text style={styles.dateSubHint}>Showing all {records.length} bills</Text>
+                        <Text style={styles.dateSubHint}>
+                          {format(t.history.showingAllBills, { count: records.length })}
+                        </Text>
                       ) : periodKeys.length > 1 ? (
-                        <Text style={styles.dateSubHint}>Tap date to show all</Text>
+                        <Text style={styles.dateSubHint}>{t.history.tapDateShowAll}</Text>
                       ) : null}
                     </Pressable>
 
@@ -344,7 +355,7 @@ export default function HistoryScreen() {
                       onPress={handleStepNewer}
                       disabled={!canGoNewer}
                       accessibilityRole="button"
-                      accessibilityLabel="Next period"
+                      accessibilityLabel={t.history.nextPeriodA11y}
                       hitSlop={10}
                       style={[
                         styles.navArrowBtn,
@@ -371,7 +382,7 @@ export default function HistoryScreen() {
                       <TextInput
                         value={searchQuery}
                         onChangeText={setSearchQuery}
-                        placeholder="Search bill no, farmer, date, milk type"
+                        placeholder={t.history.searchPlaceholder}
                         placeholderTextColor={Palette.textMuted}
                         style={styles.searchInput}
                         returnKeyType="search"
@@ -380,7 +391,7 @@ export default function HistoryScreen() {
                         <Pressable
                           onPress={() => setSearchQuery('')}
                           accessibilityRole="button"
-                          accessibilityLabel="Clear search">
+                          accessibilityLabel={t.history.clearSearchA11y}>
                           <MaterialCommunityIcons
                             name="close-circle"
                             size={18}
@@ -407,7 +418,7 @@ export default function HistoryScreen() {
                                 styles.filterChipText,
                                 selected && styles.filterChipTextSelected,
                               ]}>
-                              {filter}
+                              {t.history.filters[filter]}
                             </Text>
                           </Pressable>
                         );
@@ -425,23 +436,27 @@ export default function HistoryScreen() {
                     <View style={styles.syncHeaderTextWrap}>
                       <Text style={styles.syncHeaderTitle}>
                         {dashboard.failedSyncCount > 0
-                          ? `${dashboard.failedSyncCount} bill(s) failed to sync`
-                          : `${dashboard.pendingSyncCount} bill(s) waiting to sync`}
+                          ? format(t.history.failedSyncBills, {
+                              count: dashboard.failedSyncCount,
+                            })
+                          : format(t.history.pendingSyncBills, {
+                              count: dashboard.pendingSyncCount,
+                            })}
                       </Text>
                       <Text style={styles.syncHeaderSub}>
                         {cloudSync.lastError ??
                           (cloudSync.isOnline === false
-                            ? 'Device is offline. Will retry automatically when online.'
-                            : 'Tap below to upload pending bills and receipt photos.')}
+                            ? t.history.offlineAutoRetry
+                            : t.history.tapToUpload)}
                       </Text>
                     </View>
                     <AppButton
                       label={
                         cloudSync.isSyncing
-                          ? 'Syncing...'
+                          ? t.common.syncing
                           : dashboard.failedSyncCount > 0
-                            ? 'Retry Failed Sync'
-                            : 'Sync Now'
+                            ? t.history.retryFailedSync
+                            : t.common.syncNow
                       }
                       icon="cloud-sync-outline"
                       variant={dashboard.failedSyncCount > 0 ? 'primary' : 'success'}
@@ -456,19 +471,23 @@ export default function HistoryScreen() {
               records.length === 0 ? (
                 <EmptyState
                   icon="history"
-                  title="No Milk History Yet"
-                  message="Scan a milk society bill or enter details manually to build your dairy history."
-                  actionLabel="Scan Milk Bill"
+                  title={t.history.emptyTitle}
+                  message={t.history.emptyMessage}
+                  actionLabel={t.home.scanMilkBill}
                   onAction={() => router.push('/scan-bill')}
-                  secondaryLabel="Restore Demo Data"
+                  secondaryLabel={t.home.restoreDemoData}
                   onSecondaryAction={() => void restoreDemoData()}
                 />
               ) : (
                 <EmptyState
                   icon="filter-remove-outline"
-                  title="No Matching Bills"
-                  message="No milk records matched the selected date or filter."
-                  actionLabel={hasFiltersActive ? 'Show All Records' : 'Add Manual Bill'}
+                  title={t.history.noMatchingTitle}
+                  message={t.history.noMatchingMessage}
+                  actionLabel={
+                    hasFiltersActive
+                      ? t.history.showAllRecords
+                      : t.history.addManualBill
+                  }
                   onAction={() => {
                     if (hasFiltersActive) {
                       setSearchQuery('');
@@ -495,7 +514,7 @@ export default function HistoryScreen() {
                         />
                       </View>
                       <View style={styles.totalTextCol}>
-                        <Text style={styles.totalBoxLabel}>Total Milk</Text>
+                        <Text style={styles.totalBoxLabel}>{t.history.totalMilk}</Text>
                         <Text
                           style={styles.totalBoxValueDark}
                           numberOfLines={1}
@@ -512,7 +531,7 @@ export default function HistoryScreen() {
                         </Text>
                       </View>
                       <View style={styles.totalTextCol}>
-                        <Text style={styles.totalBoxLabel}>Total Earnings</Text>
+                        <Text style={styles.totalBoxLabel}>{t.history.totalEarnings}</Text>
                         <Text
                           style={styles.totalBoxValueGreen}
                           numberOfLines={1}
@@ -527,7 +546,7 @@ export default function HistoryScreen() {
                   </View>
 
                   <AppButton
-                    label="Download as CSV"
+                    label={t.history.downloadCsv}
                     icon="tray-arrow-down"
                     variant="outline"
                     onPress={() => router.push('/export-records')}

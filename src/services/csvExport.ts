@@ -6,9 +6,17 @@ import type { MilkBillRecord } from '@/types/dairy';
 
 export { buildMilkRecordsCsv };
 
+export type CsvResultKey =
+  | 'web_downloaded'
+  | 'saved_folder'
+  | 'saved_docs'
+  | 'shared'
+  | 'cancelled';
+
 export interface CsvExportResult {
   ok: boolean;
   cancelled?: boolean;
+  resultKey?: CsvResultKey;
   fileName: string;
   fileUri?: string;
   recordCount: number;
@@ -61,6 +69,7 @@ export async function exportMilkRecordsCsv(
 
     return {
       ok: true,
+      resultKey: 'web_downloaded',
       fileName,
       recordCount: records.length,
       message: `Downloaded ${fileName} with ${records.length} milk record(s).`,
@@ -74,6 +83,7 @@ export async function exportMilkRecordsCsv(
       await targetFile.write(`\uFEFF${csvContent}`);
       return {
         ok: true,
+        resultKey: 'saved_folder',
         fileName,
         fileUri: targetFile.uri,
         recordCount: records.length,
@@ -84,6 +94,7 @@ export async function exportMilkRecordsCsv(
         return {
           ok: false,
           cancelled: true,
+          resultKey: 'cancelled',
           fileName,
           recordCount: records.length,
           message: 'Folder selection was cancelled. No CSV file was written.',
@@ -119,6 +130,7 @@ export async function exportMilkRecordsCsv(
 
   return {
     ok: true,
+    resultKey: action === 'share_csv' ? 'shared' : 'saved_docs',
     fileName,
     fileUri: localFile.uri,
     recordCount: records.length,

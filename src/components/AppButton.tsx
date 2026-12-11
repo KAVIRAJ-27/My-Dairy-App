@@ -87,7 +87,11 @@ export function AppButton({
       ) : icon ? (
         <MaterialCommunityIcons name={icon} size={20} color={iconColor} />
       ) : null}
-      <Text style={[styles.label, { color: textColor }]} numberOfLines={1}>
+      <Text
+        style={[styles.label, { color: textColor }]}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.8}>
         {label}
       </Text>
     </Pressable>
@@ -138,5 +142,7 @@ const styles = StyleSheet.create({
   label: {
     ...Typography.cardTitle,
     fontWeight: '700',
+    flexShrink: 1,
+    textAlign: 'center',
   },
 });

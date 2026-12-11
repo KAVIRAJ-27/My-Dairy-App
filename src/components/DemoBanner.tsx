@@ -3,6 +3,7 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { Palette, Radii, Spacing, Typography } from '@/constants/theme';
+import { useLanguage } from '@/context/LanguageContext';
 
 interface DemoBannerProps {
   title?: string;
@@ -11,11 +12,13 @@ interface DemoBannerProps {
 }
 
 export function DemoBanner({
-  title = 'Sample Demo Data',
+  title,
   message,
   tone = 'info',
 }: DemoBannerProps) {
+  const { t } = useLanguage();
   const isWarning = tone === 'warning';
+  const resolvedTitle = title ?? t.common.demo;
 
   return (
     <View
@@ -35,7 +38,7 @@ export function DemoBanner({
             styles.title,
             { color: isWarning ? Palette.warning : Palette.primaryDark },
           ]}>
-          {title}
+          {resolvedTitle}
         </Text>
         <Text style={styles.message}>{message}</Text>
       </View>

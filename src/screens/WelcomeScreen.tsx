@@ -16,12 +16,14 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { CardShadow, MaxContentWidth, Palette, Radii, Spacing, TouchTargets, Typography } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { useDairy } from '@/context/DairyContext';
+import { useLanguage } from '@/context/LanguageContext';
 
 const PASTURE_IMAGE = require('../../assets/images/welcome-pasture.jpg');
 const DROP_LOGO_IMAGE = require('../../assets/images/dairy-drop-logo.jpg');
 
 export default function WelcomeScreen() {
   const router = useRouter();
+  const { t, format } = useLanguage();
   const {
     isRestoring,
     supabaseConfig,
@@ -67,10 +69,8 @@ export default function WelcomeScreen() {
                 />
               </View>
 
-              <Text style={styles.appName}>My Dairy</Text>
-              <Text style={styles.subtitle}>
-                Track Your Milk,{'\n'}Know Your Earnings
-              </Text>
+              <Text style={styles.appName}>{t.welcome.appName}</Text>
+              <Text style={styles.subtitle}>{t.welcome.subtitle}</Text>
             </View>
 
             {/* Auth Feedback / Alerts (shown only when needed) */}
@@ -83,7 +83,7 @@ export default function WelcomeScreen() {
                     color={Palette.warning}
                   />
                   <Text style={styles.alertText}>
-                    {supabaseConfig.missingReason ?? 'Configure Supabase environment variables to enable Google Sign-In.'}
+                    {supabaseConfig.missingReason ?? t.welcome.missingSupabaseConfig}
                   </Text>
                 </View>
               ) : null}
@@ -133,7 +133,7 @@ export default function WelcomeScreen() {
               {isRestoring ? (
                 <View style={[styles.googleButton, CardShadow]}>
                   <ActivityIndicator size="small" color={Palette.primary} />
-                  <Text style={styles.googleButtonText}>Restoring session...</Text>
+                  <Text style={styles.googleButtonText}>{t.welcome.restoringSession}</Text>
                 </View>
               ) : isSignedIn && user ? (
                 <View style={styles.signedInStack}>
@@ -144,19 +144,22 @@ export default function WelcomeScreen() {
                       color={Palette.success}
                     />
                     <Text style={styles.signedInText} numberOfLines={1}>
-                      Signed in as {user.fullName} ({user.email})
+                      {format(t.welcome.signedInAs, {
+                        name: user.fullName,
+                        email: user.email,
+                      })}
                     </Text>
                   </View>
                   <Pressable
                     onPress={handleOpenDashboard}
                     accessibilityRole="button"
-                    accessibilityLabel="Open My Dairy Dashboard"
+                    accessibilityLabel={t.welcome.openDashboardA11y}
                     style={({ pressed }) => [
                       styles.primaryCta,
                       CardShadow,
                       pressed && styles.pressed,
                     ]}>
-                    <Text style={styles.primaryCtaText}>Open My Dairy</Text>
+                    <Text style={styles.primaryCtaText}>{t.welcome.openDashboard}</Text>
                     <MaterialCommunityIcons
                       name="arrow-right"
                       size={20}
@@ -169,7 +172,7 @@ export default function WelcomeScreen() {
                   onPress={() => void signInWithGoogle()}
                   disabled={isBusy || !supabaseConfig.isConfigured}
                   accessibilityRole="button"
-                  accessibilityLabel="Continue with Google"
+                  accessibilityLabel={t.welcome.continueWithGoogle}
                   style={({ pressed }) => [
                     styles.googleButton,
                     CardShadow,
@@ -187,8 +190,12 @@ export default function WelcomeScreen() {
                       />
                     </View>
                   )}
-                  <Text style={styles.googleButtonText}>
-                    {isAuthBusy ? 'Connecting to Google...' : 'Continue with Google'}
+                  <Text
+                    style={styles.googleButtonText}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.85}>
+                    {isAuthBusy ? t.welcome.connectingGoogle : t.welcome.continueWithGoogle}
                   </Text>
                 </Pressable>
               )}
@@ -199,17 +206,17 @@ export default function WelcomeScreen() {
                   size={14}
                   color={Palette.white}
                 />
-                <Text style={styles.securityText}>Secure & Private</Text>
+                <Text style={styles.securityText}>{t.welcome.secureAndPrivate}</Text>
               </View>
 
               {!isSignedIn ? (
                 <Pressable
                   onPress={handleOpenDashboard}
                   accessibilityRole="button"
-                  accessibilityLabel="Explore Demo Mode offline"
+                  accessibilityLabel={t.welcome.exploreDemoA11y}
                   style={({ pressed }) => [styles.demoPill, pressed && styles.pressed]}>
                   <Text style={styles.demoPillText}>
-                    Explore Offline Demo ({dashboard.totalBills} records)
+                    {format(t.welcome.exploreDemo, { count: dashboard.totalBills })}
                   </Text>
                 </Pressable>
               ) : null}

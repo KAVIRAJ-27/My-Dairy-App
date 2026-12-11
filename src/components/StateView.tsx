@@ -4,12 +4,14 @@ import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import { AppButton, type MaterialIconName } from '@/components/AppButton';
 import { Palette, Radii, Spacing, Typography } from '@/constants/theme';
+import { useLanguage } from '@/context/LanguageContext';
 
-export function LoadingState({ message = 'Loading dairy records...' }: { message?: string }) {
+export function LoadingState({ message }: { message?: string }) {
+  const { t } = useLanguage();
   return (
     <View style={styles.centerBox}>
       <ActivityIndicator size="large" color={Palette.primary} />
-      <Text style={styles.loadingText}>{message}</Text>
+      <Text style={styles.loadingText}>{message ?? t.states.loadingDefault}</Text>
     </View>
   );
 }
@@ -64,20 +66,21 @@ interface ErrorStateProps {
 }
 
 export function ErrorState({
-  title = 'Could Not Load Data',
+  title,
   message,
   onRetry,
 }: ErrorStateProps) {
+  const { t } = useLanguage();
   return (
     <View style={[styles.cardBox, styles.errorCard]}>
       <View style={[styles.iconCircle, styles.errorIconCircle]}>
         <MaterialCommunityIcons name="alert-circle-outline" size={34} color={Palette.danger} />
       </View>
-      <Text style={styles.title}>{title}</Text>
+      <Text style={styles.title}>{title ?? t.states.errorDefaultTitle}</Text>
       <Text style={styles.message}>{message}</Text>
       {onRetry ? (
         <View style={styles.actionsWrap}>
-          <AppButton label="Try Again" onPress={onRetry} icon="refresh" />
+          <AppButton label={t.common.tryAgain} onPress={onRetry} icon="refresh" />
         </View>
       ) : null}
     </View>

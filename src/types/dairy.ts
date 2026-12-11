@@ -154,10 +154,27 @@ export type HistoryFilter =
   | 'Pending'
   | 'Synced';
 
+export type SyncOutcomeCode =
+  | 'not_configured'
+  | 'offline'
+  | 'up_to_date'
+  | 'complete'
+  | 'partial_failed'
+  | 'failed';
+
+export interface SyncOutcomeMetadata {
+  code: SyncOutcomeCode;
+  pushedCount: number;
+  deletedCount: number;
+  pulledCount: number;
+  failedCount: number;
+}
+
 export interface CloudSyncSummary {
   isSyncing: boolean;
   isOnline: boolean | null;
   lastRunAt: string | null;
   lastMessage: string | null;
   lastError: string | null;
+  lastOutcome?: SyncOutcomeMetadata | null;
 }

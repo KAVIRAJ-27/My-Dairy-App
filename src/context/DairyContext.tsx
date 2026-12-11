@@ -11,6 +11,7 @@ import React, {
 import { AppState, Platform } from 'react-native';
 
 import { DEMO_PROFILE } from '@/constants/demoData';
+import { useLanguage } from '@/context/LanguageContext';
 import { computeAnalyticsSummary, computeDashboardSummary } from '@/services/analytics';
 import {
   assignUnownedOfflineRecordsToUser,
@@ -86,6 +87,12 @@ interface DairyContextValue {
 const DairyContext = createContext<DairyContextValue | null>(null);
 
 export function DairyProvider({ children }: { children: React.ReactNode }) {
+  const { t } = useLanguage();
+  const loadFailedFallbackRef = useRef(t.errors.dairyLoadFailed);
+  useEffect(() => {
+    loadFailedFallbackRef.current = t.errors.dairyLoadFailed;
+  }, [t.errors.dairyLoadFailed]);
+
   const [records, setRecords] = useState<MilkBillRecord[]>([]);
   const [profile, setProfile] = useState<FarmerProfile>(DEMO_PROFILE);
   const [activeUserId, setActiveUserId] = useState<string | null>(null);
@@ -131,6 +138,13 @@ export function DairyProvider({ children }: { children: React.ReactNode }) {
       lastRunAt: new Date().toISOString(),
       lastMessage: result.message,
       lastError: result.errorMessage,
+      lastOutcome: {
+        code: result.outcomeCode,
+        pushedCount: result.pushedCount,
+        deletedCount: result.deletedCount,
+        pulledCount: result.pulledCount,
+        failedCount: result.failedCount,
+      },
     });
 
     return result;
@@ -157,7 +171,7 @@ export function DairyProvider({ children }: { children: React.ReactNode }) {
         }
       } catch (err) {
         const message =
-          err instanceof Error ? err.message : 'Unable to load local dairy records.';
+          err instanceof Error ? err.message : loadFailedFallbackRef.current;
         setError(message);
       } finally {
         setIsLoading(false);
@@ -194,7 +208,7 @@ export function DairyProvider({ children }: { children: React.ReactNode }) {
       } catch (err) {
         if (!cancelled) {
           const message =
-            err instanceof Error ? err.message : 'Unable to load local dairy records.';
+            err instanceof Error ? err.message : loadFailedFallbackRef.current;
           setError(message);
         }
       } finally {

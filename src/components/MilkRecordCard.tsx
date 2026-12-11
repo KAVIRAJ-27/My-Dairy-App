@@ -3,6 +3,8 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { CardShadow, Palette, Radii, Spacing, Typography } from '@/constants/theme';
+import { useLanguage } from '@/context/LanguageContext';
+import { getLocalizedMilkType } from '@/i18n';
 import {
   formatCurrency,
   formatLiters,
@@ -24,24 +26,27 @@ export function MilkRecordCard({
   onPress,
   compact = false,
 }: MilkRecordCardProps) {
+  const { t, format } = useLanguage();
   const isMorning = record.shift === 'Morning';
+  const sessionLabel = isMorning ? t.shifts.morningSession : t.shifts.eveningSession;
+  const milkTypeLabel = getLocalizedMilkType(record.milkType, t);
 
   const statusMeta = record.isDemo
-    ? { label: 'Demo', color: Palette.warning, bg: Palette.warningTint, icon: 'flask-outline' as const }
+    ? { label: t.common.demo, color: Palette.warning, bg: Palette.warningTint, icon: 'flask-outline' as const }
     : record.syncStatus === 'synced'
-      ? { label: 'Synced', color: Palette.success, bg: Palette.successTint, icon: 'cloud-check-outline' as const }
+      ? { label: t.common.synced, color: Palette.success, bg: Palette.successTint, icon: 'cloud-check-outline' as const }
       : record.syncStatus === 'syncing'
-        ? { label: 'Syncing', color: Palette.primary, bg: Palette.primaryTint, icon: 'cloud-sync-outline' as const }
+        ? { label: t.home.syncingShort, color: Palette.primary, bg: Palette.primaryTint, icon: 'cloud-sync-outline' as const }
         : record.syncStatus === 'failed'
-          ? { label: 'Sync Failed', color: Palette.danger, bg: Palette.dangerTint, icon: 'cloud-alert-outline' as const }
-          : { label: 'Pending', color: Palette.warning, bg: Palette.warningTint, icon: 'cloud-upload-outline' as const };
+          ? { label: t.history.syncFailedBadge, color: Palette.danger, bg: Palette.dangerTint, icon: 'cloud-alert-outline' as const }
+          : { label: t.common.pending, color: Palette.warning, bg: Palette.warningTint, icon: 'cloud-upload-outline' as const };
 
   return (
     <Pressable
       onPress={onPress ? () => onPress(record) : undefined}
       disabled={!onPress}
       accessibilityRole={onPress ? 'button' : undefined}
-      accessibilityLabel={`${record.shift} Session, ${record.collectionDate}, ${formatLiters(record.quantityLiters)}, ${formatCurrency(record.totalAmount, currencySymbol)}`}
+      accessibilityLabel={`${sessionLabel}, ${record.collectionDate}, ${formatLiters(record.quantityLiters)}, ${formatCurrency(record.totalAmount, currencySymbol)}`}
       style={({ pressed }) => [
         styles.card,
         compact && styles.cardCompact,
@@ -64,7 +69,7 @@ export function MilkRecordCard({
         <View style={styles.textBlock}>
           <View style={styles.titleLine}>
             <Text style={styles.sessionTitle} numberOfLines={1}>
-              {record.shift} Session
+              {sessionLabel}
             </Text>
             {(record.isDemo || record.syncStatus === 'failed' || record.syncStatus === 'pending' || record.syncStatus === 'syncing') ? (
               <View style={[styles.statusChip, { backgroundColor: statusMeta.bg }]}>
@@ -92,7 +97,11 @@ export function MilkRecordCard({
           </View>
 
           <Text style={styles.metricsLine} numberOfLines={1}>
-            {formatLiters(record.quantityLiters)} • Fat: {formatPercent(record.fatPercent)} • SNF: {formatPercent(record.snfPercent)}
+            {format(t.history.metricsLine, {
+              qty: formatLiters(record.quantityLiters),
+              fat: formatPercent(record.fatPercent),
+              snf: formatPercent(record.snfPercent),
+            })}
           </Text>
 
           {!compact && (record.billNumber || record.entrySource === 'ocr_scan') ? (
@@ -105,7 +114,7 @@ export function MilkRecordCard({
                 />
               ) : null}
               <Text style={styles.metaText} numberOfLines={1}>
-                {record.billNumber} • {record.milkType}
+                {record.billNumber} • {milkTypeLabel}
               </Text>
             </View>
           ) : null}
@@ -116,7 +125,9 @@ export function MilkRecordCard({
         <Text style={styles.amountValue}>
           {formatCurrency(record.totalAmount, currencySymbol)}
         </Text>
-        <Text style={styles.dateText}>{formatShortDate(record.collectionDate)}</Text>
+        <Text style={styles.dateText}>
+          {formatShortDate(record.collectionDate, t.monthsShort)}
+        </Text>
       </View>
     </Pressable>
   );

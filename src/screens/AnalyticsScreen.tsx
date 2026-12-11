@@ -15,6 +15,7 @@ import { EmptyState, ErrorState, LoadingState } from '@/components/StateView';
 import { TrendLineChart } from '@/components/TrendLineChart';
 import { CardShadow, Palette, Radii, Spacing, Typography } from '@/constants/theme';
 import { useDairy } from '@/context/DairyContext';
+import { useLanguage } from '@/context/LanguageContext';
 import {
   buildAnalyticsChartSeries,
   computeAnalyticsSummary,
@@ -26,14 +27,11 @@ import {
   type AnalyticsPeriod,
 } from '@/services/analytics';
 
-const PERIOD_OPTIONS: { id: AnalyticsPeriod; label: string }[] = [
-  { id: 'this_month', label: 'This Month' },
-  { id: 'last_3_months', label: 'Last 3 Months' },
-  { id: 'this_year', label: 'This Year' },
-];
+const PERIOD_IDS: AnalyticsPeriod[] = ['this_month', 'last_3_months', 'this_year'];
 
 export default function AnalyticsScreen() {
   const router = useRouter();
+  const { t, format } = useLanguage();
   const {
     records,
     profile,
@@ -57,13 +55,13 @@ export default function AnalyticsScreen() {
   );
 
   const monthlyHero = useMemo(
-    () => computeMonthlyHeroSummary(records),
-    [records]
+    () => computeMonthlyHeroSummary(records, undefined, t.monthsShort),
+    [records, t.monthsShort]
   );
 
   const chartSeries = useMemo(
-    () => buildAnalyticsChartSeries(periodRecords, period),
-    [periodRecords, period]
+    () => buildAnalyticsChartSeries(periodRecords, period, t.monthsShort),
+    [periodRecords, period, t.monthsShort]
   );
 
   const handleRefresh = async () => {
@@ -77,10 +75,10 @@ export default function AnalyticsScreen() {
 
   const earningsCardTitle =
     period === 'this_month'
-      ? 'Monthly Earnings'
+      ? t.analytics.monthlyEarnings
       : period === 'last_3_months'
-        ? 'Last 3 Months Earnings'
-        : 'Yearly Earnings';
+        ? t.analytics.last3MonthsEarnings
+        : t.analytics.yearlyEarnings;
 
   return (
     <ScreenContainer
@@ -92,15 +90,15 @@ export default function AnalyticsScreen() {
               size={22}
               color={Palette.primary}
             />
-            <Text style={styles.headerTitle}>Analytics</Text>
+            <Text style={styles.headerTitle}>{t.analytics.headerTitle}</Text>
           </View>
           <Text style={styles.headerSubtitle}>
-            {periodRecords.length} record(s)
+            {format(t.analytics.recordCount, { count: periodRecords.length })}
           </Text>
         </View>
       }>
       {isLoading ? (
-        <LoadingState message="Calculating dairy analytics..." />
+        <LoadingState message={t.analytics.calculating} />
       ) : error ? (
         <View style={styles.paddedWrap}>
           <ErrorState message={error} onRetry={() => void refreshData()} />
@@ -109,11 +107,11 @@ export default function AnalyticsScreen() {
         <View style={styles.paddedWrap}>
           <EmptyState
             icon="chart-bar"
-            title="No Data to Analyze"
-            message="Scan milk bills or restore demo data to view earnings, volume, Fat, and SNF trends."
-            actionLabel="Scan Milk Bill"
+            title={t.analytics.emptyTitle}
+            message={t.analytics.emptyMessage}
+            actionLabel={t.home.scanMilkBill}
             onAction={() => router.push('/scan-bill')}
-            secondaryLabel="Restore Demo Data"
+            secondaryLabel={t.home.restoreDemoData}
             onSecondaryAction={() => void restoreDemoData()}
           />
         </View>
@@ -131,12 +129,12 @@ export default function AnalyticsScreen() {
           }>
           {/* Period Filter Pills matching reference */}
           <View style={styles.periodRow}>
-            {PERIOD_OPTIONS.map((item) => {
-              const active = period === item.id;
+            {PERIOD_IDS.map((periodId) => {
+              const active = period === periodId;
               return (
                 <Pressable
-                  key={item.id}
-                  onPress={() => setPeriod(item.id)}
+                  key={periodId}
+                  onPress={() => setPeriod(periodId)}
                   accessibilityRole="button"
                   style={[styles.periodPill, active && styles.periodPillActive]}>
                   <Text
@@ -144,8 +142,10 @@ export default function AnalyticsScreen() {
                       styles.periodPillText,
                       active && styles.periodPillTextActive,
                     ]}
-                    numberOfLines={1}>
-                    {item.label}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.78}>
+                    {t.analytics.periods[periodId]}
                   </Text>
                 </Pressable>
               );
@@ -155,9 +155,9 @@ export default function AnalyticsScreen() {
           {periodRecords.length === 0 ? (
             <EmptyState
               icon="calendar-month-outline"
-              title="No Records in This Period"
-              message="Try another period filter or add a new milk bill to see analytics for this range."
-              actionLabel="Add Manual Bill"
+              title={t.analytics.noPeriodTitle}
+              message={t.analytics.noPeriodMessage}
+              actionLabel={t.analytics.addManualBill}
               onAction={() =>
                 router.push({ pathname: '/review-bill', params: { mode: 'new' } })
               }
@@ -221,7 +221,7 @@ export default function AnalyticsScreen() {
                   }
                   series={[
                     {
-                      label: 'Earnings',
+                      label: t.analytics.earnings,
                       color: Palette.primary,
                       data: chartSeries.earningsSeries,
                       fillArea: true,
@@ -233,19 +233,19 @@ export default function AnalyticsScreen() {
               {/* Milk Quality Trend Card (Fat green & SNF blue) */}
               <View style={[styles.chartCard, CardShadow]}>
                 <View style={styles.qualityHeaderRow}>
-                  <Text style={styles.cardHeading}>Milk Quality Trend</Text>
+                  <Text style={styles.cardHeading}>{t.analytics.milkQualityTrend}</Text>
                   <View style={styles.legendRow}>
                     <View style={styles.legendItem}>
                       <View
                         style={[styles.legendDot, { backgroundColor: Palette.success }]}
                       />
-                      <Text style={styles.legendLabel}>Fat</Text>
+                      <Text style={styles.legendLabel}>{t.analytics.fat}</Text>
                     </View>
                     <View style={styles.legendItem}>
                       <View
                         style={[styles.legendDot, { backgroundColor: Palette.primary }]}
                       />
-                      <Text style={styles.legendLabel}>SNF</Text>
+                      <Text style={styles.legendLabel}>{t.analytics.snf}</Text>
                     </View>
                   </View>
                 </View>
@@ -257,12 +257,12 @@ export default function AnalyticsScreen() {
                   valueFormatter={(val) => `${val.toFixed(1)}%`}
                   series={[
                     {
-                      label: 'SNF',
+                      label: t.analytics.snf,
                       color: Palette.primary,
                       data: chartSeries.snfSeries,
                     },
                     {
-                      label: 'Fat',
+                      label: t.analytics.fat,
                       color: Palette.success,
                       data: chartSeries.fatSeries,
                     },
@@ -272,18 +272,18 @@ export default function AnalyticsScreen() {
 
               {/* Milk Quantity & Quality Stats Card */}
               <View style={[styles.statsCard, CardShadow]}>
-                <Text style={styles.cardHeading}>Milk Quantity & Averages</Text>
+                <Text style={styles.cardHeading}>{t.analytics.milkQtyAverages}</Text>
 
                 <View style={styles.statsGrid}>
                   <View style={[styles.statBox, { backgroundColor: Palette.successTint }]}>
-                    <Text style={styles.statLabel}>Total Milk</Text>
+                    <Text style={styles.statLabel}>{t.analytics.totalMilk}</Text>
                     <Text style={[styles.statVal, { color: Palette.success }]}>
                       {formatLiters(periodAnalytics.totalLiters)}
                     </Text>
                   </View>
 
                   <View style={[styles.statBox, { backgroundColor: Palette.primaryTint }]}>
-                    <Text style={styles.statLabel}>Avg Rate / L</Text>
+                    <Text style={styles.statLabel}>{t.analytics.avgRatePerL}</Text>
                     <Text style={[styles.statVal, { color: Palette.primaryDark }]}>
                       {formatCurrency(
                         periodAnalytics.averageRate,
@@ -293,14 +293,14 @@ export default function AnalyticsScreen() {
                   </View>
 
                   <View style={[styles.statBox, { backgroundColor: Palette.surfaceMuted }]}>
-                    <Text style={styles.statLabel}>Avg Fat</Text>
+                    <Text style={styles.statLabel}>{t.analytics.avgFat}</Text>
                     <Text style={styles.statVal}>
                       {formatPercent(periodAnalytics.averageFat)}
                     </Text>
                   </View>
 
                   <View style={[styles.statBox, { backgroundColor: Palette.surfaceMuted }]}>
-                    <Text style={styles.statLabel}>Avg SNF</Text>
+                    <Text style={styles.statLabel}>{t.analytics.avgSnf}</Text>
                     <Text style={styles.statVal}>
                       {formatPercent(periodAnalytics.averageSnf)}
                     </Text>
@@ -323,7 +323,9 @@ export default function AnalyticsScreen() {
                               size={18}
                               color={isMorning ? '#F59E0B' : Palette.primary}
                             />
-                            <Text style={styles.shiftName}>{item.shift} Shift</Text>
+                            <Text style={styles.shiftName}>
+                              {isMorning ? t.shifts.morningShift : t.shifts.eveningShift}
+                            </Text>
                             <Text style={styles.shiftCount}>
                               ({item.billCount})
                             </Text>
