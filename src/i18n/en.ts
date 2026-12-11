@@ -19,7 +19,6 @@ export const en = {
     syncing: 'Syncing...',
     synced: 'Synced',
     failed: 'Failed',
-    demo: 'Demo',
     syncNow: 'Sync Now',
     wait: 'Wait...',
     milkUnitShort: 'L',
@@ -71,8 +70,8 @@ export const en = {
     openDashboard: 'Open My Dairy',
     openDashboardA11y: 'Open My Dairy Dashboard',
     secureAndPrivate: 'Secure & Private',
-    exploreDemo: 'Explore Offline Demo ({{count}} records)',
-    exploreDemoA11y: 'Explore Demo Mode offline',
+    continueOffline: 'Use App Offline',
+    continueOfflineA11y: 'Continue without signing in (offline mode)',
     missingSupabaseConfig:
       'Configure Supabase environment variables to enable Google Sign-In.',
   },
@@ -123,7 +122,6 @@ export const en = {
     greeting: 'Hello, {{name}}!',
     defaultFarmerName: 'Farmer',
     subtitle: 'Your Dairy Records',
-    demoActive: 'Demo Active',
     pendingBadge: '{{count}} Pending',
     cloudSynced: 'Cloud Synced',
     syncingShort: 'Syncing',
@@ -137,7 +135,7 @@ export const en = {
     emptyMessage:
       'Scan a milk society bill or enter details manually to start tracking liters and earnings.',
     scanMilkBill: 'Scan Milk Bill',
-    restoreDemoData: 'Restore Demo Data',
+    addManualBill: 'Add Manual Bill',
     manualEntryLink: 'Or enter milk bill manually',
     monthlySummary: 'Monthly Summary',
     totalMilk: 'Total Milk',
@@ -221,8 +219,6 @@ export const en = {
     extractedSuccess: 'Details extracted successfully!',
     ocrAttentionFallback:
       'Some OCR fields are missing or uncertain. Highlighted fields need your check.',
-    demoNotice:
-      'Sample demo bill (local only). Edits save directly to your phone SQLite.',
     manualNotice:
       'Enter the printed bill details from your milk society receipt.',
     formatLabel: 'Format: {{format}}',
@@ -301,8 +297,6 @@ export const en = {
     unavailableOfflinePhoto: 'Private receipt image is unavailable offline.',
     hideRawText: 'Hide Recognized OCR Text',
     viewRawText: 'View Recognized OCR Text',
-    cloudDemoLocal:
-      'Demo sample bill stays local on this device and never uploads to Supabase.',
     cloudSyncedWithPhoto:
       'Synced to Supabase (with private receipt photo).',
     cloudSynced: 'Synced to Supabase.',
@@ -408,7 +402,7 @@ export const en = {
     calculating: 'Calculating dairy analytics...',
     emptyTitle: 'No Data to Analyze',
     emptyMessage:
-      'Scan milk bills or restore demo data to view earnings, volume, Fat, and SNF trends.',
+      'Scan a milk society bill or enter details manually to view earnings, volume, Fat, and SNF trends.',
     periods: {
       this_month: 'This Month',
       last_3_months: 'Last 3 Months',
@@ -444,7 +438,6 @@ export const en = {
       fatSnfProtein: 'Fat, SNF, Protein',
       amount: 'Amount',
     },
-    includeDemoBills: 'Include {{count}} sample demo bill(s)',
     preparingCsv: 'Preparing CSV...',
     downloadCsv: 'Download CSV',
     shareCsvLink: 'Share CSV via WhatsApp / Email',
@@ -464,7 +457,6 @@ export const en = {
   profile: {
     headerTitle: 'Profile & Settings',
     loadingProfile: 'Loading profile...',
-    offlineDemoMode: 'Offline Demo Mode',
     notSignedIn: 'Not signed in',
     editProfileA11y: 'Edit farmer profile and cloud settings',
     syncingWithSupabase: 'Syncing with Supabase...',
@@ -486,9 +478,7 @@ export const en = {
     closeSheetA11y: 'Close settings sheet',
     farmerSocietyDetails: 'Farmer & Society Details',
     localSqliteStorage: 'Local SQLite Storage',
-    storageSummary:
-      'Storing {{total}} record(s) on this phone ({{demo}} demo sample, {{real}} real bills).',
-    restoreSampleDemo: 'Restore Sample Demo Bills',
+    storageSummary: 'Storing {{total}} bill record(s) on this phone.',
     clearLocalRecords: 'Clear Local Records',
     form: {
       farmerName: 'Farmer Name',
@@ -514,10 +504,8 @@ export const en = {
     alerts: {
       clearTitle: 'Clear All Milk Records?',
       clearMsg:
-        'This deletes all demo and local milk bills from SQLite on this device. Your cloud records on Supabase are untouched.',
+        'This deletes all local milk bills from SQLite on this device. Your cloud records on Supabase are untouched.',
       clearAllAction: 'Clear All',
-      demoRestoredTitle: 'Demo Data Restored',
-      demoRestoredMsg: 'Sample demo milk bills are ready in SQLite.',
       returnWelcomeTitle: 'Return to Welcome Screen?',
       returnWelcomeMsg:
         'Your local SQLite milk records remain safely stored on your phone.',

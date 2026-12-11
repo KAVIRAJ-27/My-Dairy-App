@@ -1,5 +1,5 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -21,7 +21,7 @@ import { useRouter } from 'expo-router';
 export default function ExportRecordsScreen() {
   const router = useRouter();
   const { t, format } = useLanguage();
-  const { records, dashboard } = useDairy();
+  const { records } = useDairy();
 
   const exportFields = [
     t.exportScreen.fields.farmerIdDate,
@@ -30,19 +30,11 @@ export default function ExportRecordsScreen() {
     t.exportScreen.fields.amount,
   ];
 
-  const [includeDemo, setIncludeDemo] = useState(true);
   const [exporting, setExporting] = useState(false);
   const [feedback, setFeedback] = useState<{
     tone: 'success' | 'error' | 'info';
     text: string;
   } | null>(null);
-
-  const exportTargetRecords = useMemo(() => {
-    if (includeDemo) {
-      return records;
-    }
-    return records.filter((r) => !r.isDemo);
-  }, [records, includeDemo]);
 
   const localizeCsvResult = (result: CsvExportResult): string => {
     const vars = { fileName: result.fileName, count: result.recordCount };
@@ -66,7 +58,7 @@ export default function ExportRecordsScreen() {
     setFeedback(null);
     setExporting(true);
     try {
-      const result = await exportMilkRecordsCsv(exportTargetRecords, mode);
+      const result = await exportMilkRecordsCsv(records, mode);
       const localizedText = localizeCsvResult(result);
       if (result.cancelled) {
         setFeedback({ tone: 'info', text: localizedText });
@@ -75,7 +67,7 @@ export default function ExportRecordsScreen() {
       }
     } catch (err) {
       const fallbackErr =
-        exportTargetRecords.length === 0
+        records.length === 0
           ? t.exportScreen.results.emptyError
           : t.exportScreen.results.defaultError;
       setFeedback({
@@ -130,7 +122,7 @@ export default function ExportRecordsScreen() {
 
             <Text style={styles.countBadgeText}>
               {format(t.exportScreen.selectedCount, {
-                count: exportTargetRecords.length,
+                count: records.length,
               })}
             </Text>
 
@@ -149,29 +141,6 @@ export default function ExportRecordsScreen() {
                 </View>
               ))}
             </View>
-
-            {/* Optional filter when demo bills coexist with real farmer bills */}
-            {dashboard.demoCount > 0 && dashboard.localSavedCount > 0 ? (
-              <Pressable
-                onPress={() => setIncludeDemo((prev) => !prev)}
-                accessibilityRole="button"
-                style={styles.demoToggleRow}>
-                <MaterialCommunityIcons
-                  name={
-                    includeDemo
-                      ? 'checkbox-marked'
-                      : 'checkbox-blank-outline'
-                  }
-                  size={20}
-                  color={Palette.primary}
-                />
-                <Text style={styles.demoToggleText}>
-                  {format(t.exportScreen.includeDemoBills, {
-                    count: dashboard.demoCount,
-                  })}
-                </Text>
-              </Pressable>
-            ) : null}
 
             {/* Feedback Banner */}
             {feedback ? (
@@ -222,13 +191,13 @@ export default function ExportRecordsScreen() {
                 icon="tray-arrow-down"
                 variant="success"
                 loading={exporting}
-                disabled={exportTargetRecords.length === 0}
+                disabled={records.length === 0}
                 onPress={() => void handleDownloadCsv('save_folder')}
               />
 
               <Pressable
                 onPress={() => void handleDownloadCsv('share_csv')}
-                disabled={exporting || exportTargetRecords.length === 0}
+                disabled={exporting || records.length === 0}
                 accessibilityRole="button"
                 style={({ pressed }) => [styles.shareLink, pressed && styles.pressed]}>
                 <MaterialCommunityIcons

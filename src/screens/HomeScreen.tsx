@@ -57,7 +57,6 @@ export default function HomeScreen() {
     isLoading,
     error,
     refreshData,
-    restoreDemoData,
     syncNow,
   } = useDairy();
 
@@ -136,11 +135,7 @@ export default function HomeScreen() {
                 <Text style={styles.greetingSubtitle} numberOfLines={1}>
                   {t.home.subtitle}
                 </Text>
-                {dashboard.demoCount > 0 ? (
-                  <View style={styles.demoTag}>
-                    <Text style={styles.demoTagText}>{t.home.demoActive}</Text>
-                  </View>
-                ) : isSignedIn ? (
+                {isSignedIn ? (
                   <View style={styles.cloudTag}>
                     <MaterialCommunityIcons
                       name={cloudSync.isSyncing ? 'cloud-sync-outline' : 'cloud-check-outline'}
@@ -269,8 +264,10 @@ export default function HomeScreen() {
                   message={t.home.emptyMessage}
                   actionLabel={t.home.scanMilkBill}
                   onAction={() => router.push('/scan-bill')}
-                  secondaryLabel={t.home.restoreDemoData}
-                  onSecondaryAction={() => void restoreDemoData()}
+                  secondaryLabel={t.home.addManualBill}
+                  onSecondaryAction={() =>
+                    router.push({ pathname: '/review-bill', params: { mode: 'new' } })
+                  }
                 />
               ) : (
                 <View style={styles.recentList}>

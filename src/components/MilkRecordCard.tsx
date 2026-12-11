@@ -31,15 +31,13 @@ export function MilkRecordCard({
   const sessionLabel = isMorning ? t.shifts.morningSession : t.shifts.eveningSession;
   const milkTypeLabel = getLocalizedMilkType(record.milkType, t);
 
-  const statusMeta = record.isDemo
-    ? { label: t.common.demo, color: Palette.warning, bg: Palette.warningTint, icon: 'flask-outline' as const }
-    : record.syncStatus === 'synced'
-      ? { label: t.common.synced, color: Palette.success, bg: Palette.successTint, icon: 'cloud-check-outline' as const }
-      : record.syncStatus === 'syncing'
-        ? { label: t.home.syncingShort, color: Palette.primary, bg: Palette.primaryTint, icon: 'cloud-sync-outline' as const }
-        : record.syncStatus === 'failed'
-          ? { label: t.history.syncFailedBadge, color: Palette.danger, bg: Palette.dangerTint, icon: 'cloud-alert-outline' as const }
-          : { label: t.common.pending, color: Palette.warning, bg: Palette.warningTint, icon: 'cloud-upload-outline' as const };
+  const statusMeta = record.syncStatus === 'synced'
+    ? { label: t.common.synced, color: Palette.success, bg: Palette.successTint, icon: 'cloud-check-outline' as const }
+    : record.syncStatus === 'syncing'
+      ? { label: t.home.syncingShort, color: Palette.primary, bg: Palette.primaryTint, icon: 'cloud-sync-outline' as const }
+      : record.syncStatus === 'failed'
+        ? { label: t.history.syncFailedBadge, color: Palette.danger, bg: Palette.dangerTint, icon: 'cloud-alert-outline' as const }
+        : { label: t.common.pending, color: Palette.warning, bg: Palette.warningTint, icon: 'cloud-upload-outline' as const };
 
   return (
     <Pressable
@@ -71,7 +69,7 @@ export function MilkRecordCard({
             <Text style={styles.sessionTitle} numberOfLines={1}>
               {sessionLabel}
             </Text>
-            {(record.isDemo || record.syncStatus === 'failed' || record.syncStatus === 'pending' || record.syncStatus === 'syncing') ? (
+            {(record.syncStatus === 'failed' || record.syncStatus === 'pending' || record.syncStatus === 'syncing') ? (
               <View style={[styles.statusChip, { backgroundColor: statusMeta.bg }]}>
                 <MaterialCommunityIcons
                   name={statusMeta.icon}

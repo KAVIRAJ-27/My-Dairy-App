@@ -1,7 +1,7 @@
 import * as Crypto from 'expo-crypto';
 import { Platform } from 'react-native';
 
-import { DEMO_MILK_RECORDS, DEMO_PROFILE } from '@/constants/demoData';
+import { DEFAULT_FARMER_PROFILE } from '@/constants/defaults';
 import { deleteLocalBillImage } from '@/services/imageStorage';
 import {
   openDatabaseHandle,
@@ -96,21 +96,19 @@ let dbPromise: Promise<SqliteDatabaseHandle> | null = null;
 
 // Web fallback memory store so web preview works without COOP/COEP WASM headers,
 // while Android and iOS use real expo-sqlite persistence.
-let webRecordsMemory: MilkBillRecord[] = [...DEMO_MILK_RECORDS];
+let webRecordsMemory: MilkBillRecord[] = [];
 let webPendingDeletionsMemory: PendingDeletionRecord[] = [];
-let webProfileMemory: FarmerProfile = { ...DEMO_PROFILE };
+let webProfileMemory: FarmerProfile = { ...DEFAULT_FARMER_PROFILE };
 let webLastAuthUserId: string | null = null;
 let webUnownedRequiresExplicitClaim = false;
 let webInitialized = false;
 
 function mapEntrySource(raw: string): EntrySource {
   if (raw === 'ocr_scan') return 'ocr_scan';
-  if (raw === 'manual_draft') return 'manual_draft';
-  return 'demo';
+  return 'manual_draft';
 }
 
-function mapSyncStatus(raw: string, isDemo: boolean): BillSyncStatus {
-  if (isDemo || raw === 'demo_sample') return 'demo_sample';
+function mapSyncStatus(raw: string): BillSyncStatus {
   if (raw === 'syncing') return 'syncing';
   if (raw === 'synced') return 'synced';
   if (raw === 'failed') return 'failed';
@@ -119,13 +117,11 @@ function mapSyncStatus(raw: string, isDemo: boolean): BillSyncStatus {
 
 function mapRowToRecord(row: MilkRecordRow): MilkBillRecord {
   const isDemo = row.is_demo === 1;
-  const resolvedCloudId = isDemo
-    ? null
-    : isValidUuid(row.cloud_id)
-      ? row.cloud_id!
-      : isValidUuid(row.id)
-        ? row.id
-        : null;
+  const resolvedCloudId = isValidUuid(row.cloud_id)
+    ? row.cloud_id!
+    : isValidUuid(row.id)
+      ? row.id
+      : null;
 
   return {
     id: row.id,
@@ -149,7 +145,7 @@ function mapRowToRecord(row: MilkRecordRow): MilkBillRecord {
     localImageUri: row.local_image_uri ?? null,
     receiptImagePath: row.receipt_image_path ?? null,
     ocrRawText: row.ocr_raw_text ?? null,
-    syncStatus: mapSyncStatus(row.sync_status, isDemo),
+    syncStatus: mapSyncStatus(row.sync_status),
     syncError: row.sync_error ?? null,
     lastSyncedAt: row.last_synced_at ?? null,
     entrySource: mapEntrySource(row.entry_source),
@@ -184,7 +180,7 @@ function isRecordVisibleToFarmer(
   activeUserId: string | null
 ): boolean {
   if (record.isDemo) {
-    return true;
+    return false;
   }
   if (record.userId === null) {
     return true;
@@ -310,8 +306,8 @@ async function ensureSchemaMigrations(db: SqliteDatabaseHandle): Promise<void> {
 export async function initializeDatabase(): Promise<void> {
   if (Platform.OS === 'web') {
     if (!webInitialized) {
-      webRecordsMemory = [...DEMO_MILK_RECORDS];
-      webProfileMemory = { ...DEMO_PROFILE };
+      webRecordsMemory = [];
+      webProfileMemory = { ...DEFAULT_FARMER_PROFILE };
       webPendingDeletionsMemory = [];
       webInitialized = true;
     }
@@ -339,7 +335,7 @@ export async function initializeDatabase(): Promise<void> {
       currency_symbol TEXT NOT NULL DEFAULT '₹',
       supabase_user_id TEXT,
       supabase_email TEXT,
-      is_demo_profile INTEGER NOT NULL DEFAULT 1,
+      is_demo_profile INTEGER NOT NULL DEFAULT 0,
       updated_at TEXT NOT NULL
     );
 
@@ -384,44 +380,47 @@ export async function initializeDatabase(): Promise<void> {
 
   await ensureSchemaMigrations(db);
 
-  const seededMeta = await db.getFirstAsync<MetaRow>(
-    'SELECT value FROM app_meta WHERE key = ?',
-    'demo_seeded'
-  );
+  // Remove any legacy seeded demo records or demo profile while preserving real farmer records.
+  await db.withTransactionAsync(async () => {
+    await db.runAsync('DELETE FROM milk_records WHERE is_demo = 1');
 
-  if (!seededMeta) {
-    await db.withTransactionAsync(async () => {
+    const profileRow = await db.getFirstAsync<FarmerProfileRow>(
+      'SELECT * FROM farmer_profile WHERE id = 1'
+    );
+
+    if (!profileRow) {
       await db.runAsync(
-        `INSERT OR REPLACE INTO farmer_profile (
+        `INSERT INTO farmer_profile (
           id, farmer_name, farmer_code, society_name, village, phone,
           preferred_milk_type, currency_symbol, supabase_user_id,
           supabase_email, is_demo_profile, updated_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        DEMO_PROFILE.id,
-        DEMO_PROFILE.farmerName,
-        DEMO_PROFILE.farmerCode,
-        DEMO_PROFILE.societyName,
-        DEMO_PROFILE.village,
-        DEMO_PROFILE.phone,
-        DEMO_PROFILE.preferredMilkType,
-        DEMO_PROFILE.currencySymbol,
+        DEFAULT_FARMER_PROFILE.id,
+        DEFAULT_FARMER_PROFILE.farmerName,
+        DEFAULT_FARMER_PROFILE.farmerCode,
+        DEFAULT_FARMER_PROFILE.societyName,
+        DEFAULT_FARMER_PROFILE.village,
+        DEFAULT_FARMER_PROFILE.phone,
+        DEFAULT_FARMER_PROFILE.preferredMilkType,
+        DEFAULT_FARMER_PROFILE.currencySymbol,
         null,
         null,
-        1,
-        DEMO_PROFILE.updatedAt
+        0,
+        new Date().toISOString()
       );
-
-      for (const sample of DEMO_MILK_RECORDS) {
-        await insertRecordSql(db, sample);
-      }
-
+    } else if (profileRow.is_demo_profile === 1) {
       await db.runAsync(
-        'INSERT OR REPLACE INTO app_meta (key, value) VALUES (?, ?)',
-        'demo_seeded',
-        '1'
+        `UPDATE farmer_profile
+         SET farmer_name = '',
+             farmer_code = '',
+             society_name = '',
+             village = '',
+             phone = '',
+             is_demo_profile = 0
+         WHERE id = 1 AND is_demo_profile = 1`
       );
-    });
-  }
+    }
+  });
 }
 
 export async function getAllMilkRecords(
@@ -441,13 +440,13 @@ export async function getAllMilkRecords(
   const rows = activeUserId
     ? await db.getAllAsync<MilkRecordRow>(
         `SELECT * FROM milk_records
-         WHERE is_demo = 1 OR user_id IS NULL OR user_id = ?
+         WHERE is_demo = 0 AND (user_id IS NULL OR user_id = ?)
          ORDER BY collection_date DESC, created_at DESC`,
         activeUserId
       )
     : await db.getAllAsync<MilkRecordRow>(
         `SELECT * FROM milk_records
-         WHERE is_demo = 1 OR user_id IS NULL
+         WHERE is_demo = 0 AND user_id IS NULL
          ORDER BY collection_date DESC, created_at DESC`
       );
   return rows.map(mapRowToRecord);
@@ -539,15 +538,13 @@ export async function saveMilkRecord(
   activeUserId: string | null = null
 ): Promise<MilkBillRecord> {
   const now = new Date().toISOString();
-  const isDemo = input.isDemo ?? false;
-  const id = input.id ?? (isDemo ? `demo-${Date.now()}` : generateUuidV4());
-  const cloudId = isDemo
-    ? null
-    : isValidUuid(input.cloudId)
-      ? input.cloudId!
-      : isValidUuid(id)
-        ? id
-        : generateUuidV4();
+  const isDemo = false;
+  const id = input.id ?? generateUuidV4();
+  const cloudId = isValidUuid(input.cloudId)
+    ? input.cloudId!
+    : isValidUuid(id)
+      ? id
+      : generateUuidV4();
 
   const record: MilkBillRecord = {
     id,
@@ -571,10 +568,10 @@ export async function saveMilkRecord(
     localImageUri: input.localImageUri ?? null,
     receiptImagePath: input.receiptImagePath ?? null,
     ocrRawText: input.ocrRawText ?? null,
-    syncStatus: input.syncStatus ?? (isDemo ? 'demo_sample' : 'pending'),
+    syncStatus: input.syncStatus ?? 'pending',
     syncError: input.syncError ?? null,
     lastSyncedAt: input.lastSyncedAt ?? null,
-    entrySource: input.entrySource ?? (isDemo ? 'demo' : 'manual_draft'),
+    entrySource: input.entrySource === 'ocr_scan' ? 'ocr_scan' : 'manual_draft',
     isDemo,
     notes: (input.notes ?? '').trim(),
     createdAt: now,
@@ -870,13 +867,11 @@ export async function clearAllMilkRecords(
   const db = await getDatabase();
   if (activeUserId) {
     await db.runAsync(
-      'DELETE FROM milk_records WHERE is_demo = 1 OR user_id IS NULL OR user_id = ?',
+      'DELETE FROM milk_records WHERE user_id IS NULL OR user_id = ?',
       activeUserId
     );
   } else {
-    await db.runAsync(
-      'DELETE FROM milk_records WHERE is_demo = 1 OR user_id IS NULL'
-    );
+    await db.runAsync('DELETE FROM milk_records WHERE user_id IS NULL');
   }
 
   for (const item of visible) {
@@ -884,25 +879,6 @@ export async function clearAllMilkRecords(
       await deleteLocalBillImage(item.localImageUri);
     }
   }
-}
-
-export async function restoreDemoMilkRecords(): Promise<void> {
-  if (Platform.OS === 'web') {
-    const existingIds = new Set(webRecordsMemory.map((r) => r.id));
-    for (const sample of DEMO_MILK_RECORDS) {
-      if (!existingIds.has(sample.id)) {
-        webRecordsMemory.push(sample);
-      }
-    }
-    return;
-  }
-
-  const db = await getDatabase();
-  await db.withTransactionAsync(async () => {
-    for (const sample of DEMO_MILK_RECORDS) {
-      await insertRecordSql(db, sample);
-    }
-  });
 }
 
 export async function getFarmerProfile(): Promise<FarmerProfile> {
@@ -915,7 +891,7 @@ export async function getFarmerProfile(): Promise<FarmerProfile> {
     'SELECT * FROM farmer_profile WHERE id = 1'
   );
   if (!row) {
-    return { ...DEMO_PROFILE };
+    return { ...DEFAULT_FARMER_PROFILE };
   }
   return mapRowToProfile(row);
 }

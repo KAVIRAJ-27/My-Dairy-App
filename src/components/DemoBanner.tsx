@@ -18,7 +18,7 @@ export function DemoBanner({
 }: DemoBannerProps) {
   const { t } = useLanguage();
   const isWarning = tone === 'warning';
-  const resolvedTitle = title ?? t.common.demo;
+  const resolvedTitle = title ?? t.review.cloudSyncNoticeTitle;
 
   return (
     <View

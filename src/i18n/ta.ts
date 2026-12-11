@@ -19,7 +19,6 @@ export const ta: TranslationDictionary = {
     syncing: 'ஒத்திசைக்கிறது...',
     synced: 'ஒத்திசைக்கப்பட்டது',
     failed: 'தோல்வி',
-    demo: 'மாதிரி',
     syncNow: 'இப்போது ஒத்திசை',
     wait: 'காத்திருக்கவும்...',
     milkUnitShort: 'லி',
@@ -71,8 +70,8 @@ export const ta: TranslationDictionary = {
     openDashboard: 'My Dairy திறக்கவும்',
     openDashboardA11y: 'My Dairy முகப்புப் பலகையைத் திற',
     secureAndPrivate: 'பாதுகாப்பானது மற்றும் தனிப்பட்டது',
-    exploreDemo: 'ஆஃப்லைன் மாதிரியைப் பார் ({{count}} பதிவுகள்)',
-    exploreDemoA11y: 'மாதிரிப் பயன்முறையை ஆஃப்லைனில் பார்க்கவும்',
+    continueOffline: 'ஆஃப்லைனில் பயன்படுத்தவும்',
+    continueOfflineA11y: 'உள்நுழையாமல் ஆஃப்லைனில் தொடரவும்',
     missingSupabaseConfig:
       'Google உள்நுழைவை இயக்க Supabase சூழல் மாறிகளை அமைக்கவும்.',
   },
@@ -123,7 +122,6 @@ export const ta: TranslationDictionary = {
     greeting: 'வணக்கம், {{name}}!',
     defaultFarmerName: 'விவசாயி',
     subtitle: 'உங்கள் பால் பதிவுகள்',
-    demoActive: 'மாதிரி இயக்கம்',
     pendingBadge: '{{count}} நிலுவையில்',
     cloudSynced: 'கிளவுட் ஒத்திசைவு',
     syncingShort: 'ஒத்திசைக்கிறது',
@@ -137,7 +135,7 @@ export const ta: TranslationDictionary = {
     emptyMessage:
       'பால் அளவு மற்றும் வருமானத்தைக் கண்காணிக்க பால் சங்க பில்லை ஸ்கேன் செய்யவும் அல்லது கைமுறையாக உள்ளிடவும்.',
     scanMilkBill: 'பால் பில் ஸ்கேன் செய்',
-    restoreDemoData: 'மாதிரி தரவை மீட்டமை',
+    addManualBill: 'கைமுறை பில் சேர்',
     manualEntryLink: 'அல்லது பால் பில்லை கைமுறையாக உள்ளிடவும்',
     monthlySummary: 'மாதாந்திர சுருக்கம்',
     totalMilk: 'மொத்த பால்',
@@ -221,8 +219,6 @@ export const ta: TranslationDictionary = {
     extractedSuccess: 'விவரங்கள் வெற்றிகரமாகப் பிரித்தெடுக்கப்பட்டன!',
     ocrAttentionFallback:
       'சில OCR தகவல்கள் இல்லை அல்லது தெளிவாக இல்லை. சிறப்பிக்கப்பட்ட இடங்களைச் சரிபார்க்கவும்.',
-    demoNotice:
-      'மாதிரி பில் (உள்ளூர் மட்டும்). மாற்றங்கள் உங்கள் SQLite சேமிப்பில் சேமிக்கப்படும்.',
     manualNotice:
       'உங்கள் பால் சங்க ரசீதில் உள்ள அச்சிடப்பட்ட விவரங்களை உள்ளிடவும்.',
     formatLabel: 'வடிவம்: {{format}}',
@@ -301,8 +297,6 @@ export const ta: TranslationDictionary = {
     unavailableOfflinePhoto: 'தனிப்பட்ட ரசீது படம் ஆஃப்லைனில் கிடைக்காது.',
     hideRawText: 'கண்டறியப்பட்ட OCR எழுத்துகளை மறை',
     viewRawText: 'கண்டறியப்பட்ட OCR எழுத்துகளைப் பார்',
-    cloudDemoLocal:
-      'மாதிரி பில் இந்தச் சாதனத்தில் மட்டுமே இருக்கும்; Supabase-க்குப் பதிவேற்றப்படாது.',
     cloudSyncedWithPhoto:
       'Supabase-உடன் ஒத்திசைக்கப்பட்டது (தனிப்பட்ட ரசீது படத்துடன்).',
     cloudSynced: 'Supabase-உடன் ஒத்திசைக்கப்பட்டது.',
@@ -409,7 +403,7 @@ export const ta: TranslationDictionary = {
     calculating: 'பால் பகுப்பாய்வு கணக்கிடப்படுகிறது...',
     emptyTitle: 'பகுப்பாய்வுக்குத் தரவு இல்லை',
     emptyMessage:
-      'வருமானம், அளவு, Fat மற்றும் SNF போக்குகளைப் பார்க்க பால் பில்களை ஸ்கேன் செய்யவும் அல்லது மாதிரி தரவை மீட்டமைக்கவும்.',
+      'வருமானம், அளவு, Fat மற்றும் SNF போக்குகளைப் பார்க்க பால் சங்க பில்லை ஸ்கேன் செய்யவும் அல்லது கைமுறையாக உள்ளிடவும்.',
     periods: {
       this_month: 'இந்த மாதம்',
       last_3_months: 'கடந்த 3 மாதம்',
@@ -445,7 +439,6 @@ export const ta: TranslationDictionary = {
       fatSnfProtein: 'Fat, SNF, புரதம்',
       amount: 'தொகை',
     },
-    includeDemoBills: '{{count}} மாதிரி பில்(களை) சேர்',
     preparingCsv: 'CSV தயாராகிறது...',
     downloadCsv: 'CSV பதிவிறக்கு',
     shareCsvLink: 'WhatsApp / மின்னஞ்சல் வழியாகப் பகிர்',
@@ -465,7 +458,6 @@ export const ta: TranslationDictionary = {
   profile: {
     headerTitle: 'சுயவிவரம் & அமைப்புகள்',
     loadingProfile: 'சுயவிவரம் ஏற்றப்படுகிறது...',
-    offlineDemoMode: 'ஆஃப்லைன் மாதிரி பயன்முறை',
     notSignedIn: 'உள்நுழையவில்லை',
     editProfileA11y: 'விவசாயி சுயவிவரம் & கிளவுட் அமைப்புகளைத் திருத்து',
     syncingWithSupabase: 'Supabase உடன் ஒத்திசைக்கிறது...',
@@ -488,8 +480,7 @@ export const ta: TranslationDictionary = {
     farmerSocietyDetails: 'விவசாயி & சங்க விவரங்கள்',
     localSqliteStorage: 'உள்ளூர் SQLite சேமிப்பு',
     storageSummary:
-      'இந்தத் தொலைபேசியில் {{total}} பதிவு(கள்) சேமிக்கப்பட்டுள்ளன ({{demo}} மாதிரி, {{real}} உண்மையான பில்கள்).',
-    restoreSampleDemo: 'மாதிரி பில்களை மீட்டமை',
+      'இந்தத் தொலைபேசியில் {{total}} பில் பதிவு(கள்) சேமிக்கப்பட்டுள்ளன.',
     clearLocalRecords: 'உள்ளூர் பதிவுகளை அழி',
     form: {
       farmerName: 'விவசாயி பெயர்',
@@ -515,10 +506,8 @@ export const ta: TranslationDictionary = {
     alerts: {
       clearTitle: 'அனைத்து பால் பதிவுகளையும் அழிக்கவா?',
       clearMsg:
-        'இது இந்தச் சாதனத்தில் உள்ள SQLite-இலிருந்து அனைத்து மாதிரி மற்றும் உள்ளூர் பால் பில்களையும் நீக்கும். Supabase கிளவுட் பதிவுகள் பாதுகாப்பாக இருக்கும்.',
+        'இது இந்தச் சாதனத்தில் உள்ள SQLite-இலிருந்து அனைத்து உள்ளூர் பால் பில்களையும் நீக்கும். Supabase கிளவுட் பதிவுகள் பாதுகாப்பாக இருக்கும்.',
       clearAllAction: 'அனைத்தையும் அழி',
-      demoRestoredTitle: 'மாதிரி தரவு மீட்டமைக்கப்பட்டது',
-      demoRestoredMsg: 'மாதிரி பால் பில்கள் SQLite-இல் தயாராக உள்ளன.',
       returnWelcomeTitle: 'வரவேற்புத் திரைக்குத் திரும்பவா?',
       returnWelcomeMsg:
         'உங்கள் உள்ளூர் SQLite பால் பதிவுகள் தொலைபேசியில் பாதுகாப்பாக இருக்கும்.',

@@ -3,5 +3,10 @@
     "source.fixAll": "explicit",
     "source.organizeImports": "explicit",
     "source.sortMembers": "explicit"
-  }
+  },
+  "files.associations": {
+    "*.sql": "postgres"
+  },
+  "db2forzosdeveloperextension.maxNumberOfProblems": 0,
+  "sonarlint.analysisExcludesStandalone": "supabase/**/*.sql"
 }

@@ -38,7 +38,6 @@ export default function AnalyticsScreen() {
     isLoading,
     error,
     refreshData,
-    restoreDemoData,
   } = useDairy();
 
   const [period, setPeriod] = useState<AnalyticsPeriod>('this_month');
@@ -111,8 +110,10 @@ export default function AnalyticsScreen() {
             message={t.analytics.emptyMessage}
             actionLabel={t.home.scanMilkBill}
             onAction={() => router.push('/scan-bill')}
-            secondaryLabel={t.home.restoreDemoData}
-            onSecondaryAction={() => void restoreDemoData()}
+            secondaryLabel={t.analytics.addManualBill}
+            onSecondaryAction={() =>
+              router.push({ pathname: '/review-bill', params: { mode: 'new' } })
+            }
           />
         </View>
       ) : (

@@ -490,7 +490,6 @@ function ReviewBillForm({
   const performSave = async () => {
     setSaving(true);
     try {
-      const isEditingDemo = existingRecord?.isDemo ?? false;
       const entrySource = existingRecord
         ? existingRecord.entrySource
         : scanDraft
@@ -531,9 +530,9 @@ function ReviewBillForm({
         receiptImagePath,
         ocrRawText:
           extraction?.rawText ?? existingRecord?.ocrRawText ?? null,
-        isDemo: isEditingDemo,
+        isDemo: false,
         entrySource,
-        syncStatus: isEditingDemo ? 'demo_sample' : 'pending',
+        syncStatus: 'pending',
         notes: combinedNotes,
       });
 
@@ -702,17 +701,6 @@ function ReviewBillForm({
               {scanDraft?.ocrError
                 ? scanDraft.ocrError
                 : t.review.ocrAttentionFallback}
-            </Text>
-          </View>
-        ) : existingRecord?.isDemo ? (
-          <View style={styles.warningPillBanner}>
-            <MaterialCommunityIcons
-              name="flask-outline"
-              size={20}
-              color={Palette.warning}
-            />
-            <Text style={styles.warningPillText}>
-              {t.review.demoNotice}
             </Text>
           </View>
         ) : isNewManualMode ? (
@@ -1280,26 +1268,23 @@ function ReviewBillForm({
               }
             />
             <Text style={styles.cloudNoticeText}>
-              {existingRecord?.isDemo
-                ? t.review.cloudDemoLocal
-                : existingRecord?.syncStatus === 'synced'
-                  ? (existingRecord.receiptImagePath
-                      ? t.review.cloudSyncedWithPhoto
-                      : t.review.cloudSynced)
-                  : existingRecord?.syncStatus === 'failed'
-                    ? format(t.review.cloudFailed, {
-                        error: existingRecord.syncError ?? t.review.cloudRetryDefault,
-                      })
-                    : existingRecord?.syncStatus === 'syncing'
-                      ? t.review.cloudUploading
-                      : isSignedIn && user && supabaseConfig.isConfigured
-                        ? format(t.review.cloudSignedInAuto, { email: user.email })
-                        : t.review.cloudOfflineMode}
+              {existingRecord?.syncStatus === 'synced'
+                ? (existingRecord.receiptImagePath
+                    ? t.review.cloudSyncedWithPhoto
+                    : t.review.cloudSynced)
+                : existingRecord?.syncStatus === 'failed'
+                  ? format(t.review.cloudFailed, {
+                      error: existingRecord.syncError ?? t.review.cloudRetryDefault,
+                    })
+                  : existingRecord?.syncStatus === 'syncing'
+                    ? t.review.cloudUploading
+                    : isSignedIn && user && supabaseConfig.isConfigured
+                      ? format(t.review.cloudSignedInAuto, { email: user.email })
+                      : t.review.cloudOfflineMode}
             </Text>
           </View>
 
           {existingRecord &&
-          !existingRecord.isDemo &&
           isSignedIn &&
           supabaseConfig.isConfigured &&
           existingRecord.syncStatus !== 'synced' ? (

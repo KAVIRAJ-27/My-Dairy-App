@@ -15,7 +15,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { CardShadow, MaxContentWidth, Palette, Radii, Spacing, TouchTargets, Typography } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
-import { useDairy } from '@/context/DairyContext';
 import { useLanguage } from '@/context/LanguageContext';
 
 const PASTURE_IMAGE = require('../../assets/images/welcome-pasture.jpg');
@@ -34,7 +33,6 @@ export default function WelcomeScreen() {
     errorMessage,
     signInWithGoogle,
   } = useAuth();
-  const { dashboard } = useDairy();
 
   const isAuthBusy = authStatus === 'loading';
   const isBusy = isRestoring || isAuthBusy;
@@ -213,10 +211,10 @@ export default function WelcomeScreen() {
                 <Pressable
                   onPress={handleOpenDashboard}
                   accessibilityRole="button"
-                  accessibilityLabel={t.welcome.exploreDemoA11y}
+                  accessibilityLabel={t.welcome.continueOfflineA11y}
                   style={({ pressed }) => [styles.demoPill, pressed && styles.pressed]}>
                   <Text style={styles.demoPillText}>
-                    {format(t.welcome.exploreDemo, { count: dashboard.totalBills })}
+                    {t.welcome.continueOffline}
                   </Text>
                 </Pressable>
               ) : null}

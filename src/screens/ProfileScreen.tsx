@@ -184,16 +184,17 @@ export default function ProfileScreen() {
     refreshData,
     saveProfile,
     clearRecords,
-    restoreDemoData,
     syncNow,
   } = useDairy();
 
   const [activeSheet, setActiveSheet] = useState<ActiveSheet>(null);
 
-  const displayName = user?.fullName || profile.farmerName;
-  const displayEmail =
-    user?.email ||
-    (profile.isDemoProfile ? t.profile.offlineDemoMode : t.profile.notSignedIn);
+  const displayName =
+    user?.fullName || profile.farmerName || t.home.defaultFarmerName;
+  const displayEmail = user?.email || t.profile.notSignedIn;
+  const farmerMetaText = [profile.societyName, profile.farmerCode]
+    .filter((v) => v.trim().length > 0)
+    .join(' • ');
   const pendingOrFailed = dashboard.pendingSyncCount + dashboard.failedSyncCount;
 
   const handleClearRecords = () => {
@@ -211,11 +212,6 @@ export default function ProfileScreen() {
         },
       ]
     );
-  };
-
-  const handleRestoreDemo = async () => {
-    await restoreDemoData();
-    Alert.alert(t.profile.alerts.demoRestoredTitle, t.profile.alerts.demoRestoredMsg);
   };
 
   const handleLogoutPress = () => {
@@ -311,9 +307,11 @@ export default function ProfileScreen() {
                     {displayEmail}
                   </Text>
                 </View>
-                <Text style={styles.farmerMeta} numberOfLines={1}>
-                  {profile.societyName} • {profile.farmerCode}
-                </Text>
+                {farmerMetaText ? (
+                  <Text style={styles.farmerMeta} numberOfLines={1}>
+                    {farmerMetaText}
+                  </Text>
+                ) : null}
               </View>
 
               <Pressable
@@ -622,17 +620,9 @@ export default function ProfileScreen() {
               <Text style={styles.helperText}>
                 {format(t.profile.storageSummary, {
                   total: dashboard.totalBills,
-                  demo: dashboard.demoCount,
-                  real: dashboard.localSavedCount,
                 })}
               </Text>
               <View style={styles.storageButtons}>
-                <AppButton
-                  label={t.profile.restoreSampleDemo}
-                  icon="restore"
-                  variant="secondary"
-                  onPress={() => void handleRestoreDemo()}
-                />
                 <AppButton
                   label={t.profile.clearLocalRecords}
                   icon="delete-sweep-outline"

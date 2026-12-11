@@ -59,7 +59,6 @@ export default function HistoryScreen() {
     isLoading,
     error,
     refreshData,
-    restoreDemoData,
     syncNow,
   } = useDairy();
 
@@ -475,8 +474,10 @@ export default function HistoryScreen() {
                   message={t.history.emptyMessage}
                   actionLabel={t.home.scanMilkBill}
                   onAction={() => router.push('/scan-bill')}
-                  secondaryLabel={t.home.restoreDemoData}
-                  onSecondaryAction={() => void restoreDemoData()}
+                  secondaryLabel={t.history.addManualBill}
+                  onSecondaryAction={() =>
+                    router.push({ pathname: '/review-bill', params: { mode: 'new' } })
+                  }
                 />
               ) : (
                 <EmptyState

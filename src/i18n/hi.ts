@@ -19,7 +19,6 @@ export const hi: TranslationDictionary = {
     syncing: 'सिंक हो रहा है...',
     synced: 'सिंक हो गया',
     failed: 'विफल',
-    demo: 'डेमो',
     syncNow: 'अभी सिंक करें',
     wait: 'प्रतीक्षा करें...',
     milkUnitShort: 'ली',
@@ -71,8 +70,8 @@ export const hi: TranslationDictionary = {
     openDashboard: 'My Dairy खोलें',
     openDashboardA11y: 'My Dairy डैशबोर्ड खोलें',
     secureAndPrivate: 'सुरक्षित और निजी',
-    exploreDemo: 'ऑफ़लाइन डेमो देखें ({{count}} रिकॉर्ड)',
-    exploreDemoA11y: 'डेमो मोड ऑफ़लाइन देखें',
+    continueOffline: 'ऑफ़लाइन उपयोग करें',
+    continueOfflineA11y: 'लॉग इन किए बिना ऑफ़लाइन जारी रखें',
     missingSupabaseConfig:
       'Google साइन-इन सक्षम करने के लिए Supabase पर्यावरण चर सेट करें।',
   },
@@ -123,7 +122,6 @@ export const hi: TranslationDictionary = {
     greeting: 'नमस्ते, {{name}}!',
     defaultFarmerName: 'किसान',
     subtitle: 'आपके दूध के रिकॉर्ड',
-    demoActive: 'डेमो सक्रिय',
     pendingBadge: '{{count}} बकाया',
     cloudSynced: 'क्लाउड सिंक',
     syncingShort: 'सिंक हो रहा है',
@@ -137,7 +135,7 @@ export const hi: TranslationDictionary = {
     emptyMessage:
       'लीटर और कमाई का हिसाब शुरू करने के लिए दूध समिति का बिल स्कैन करें या विवरण मैन्युअल दर्ज करें।',
     scanMilkBill: 'दूध बिल स्कैन करें',
-    restoreDemoData: 'डेमो डेटा बहाल करें',
+    addManualBill: 'मैन्युअल बिल जोड़ें',
     manualEntryLink: 'या दूध बिल मैन्युअल दर्ज करें',
     monthlySummary: 'मासिक सारांश',
     totalMilk: 'कुल दूध',
@@ -220,8 +218,6 @@ export const hi: TranslationDictionary = {
     extractedSuccess: 'विवरण सफलतापूर्वक प्राप्त हो गया!',
     ocrAttentionFallback:
       'कुछ OCR जानकारी छूट गई है या स्पष्ट नहीं है। हाइलाइट किए गए फ़ील्ड जांचें।',
-    demoNotice:
-      'नमूना डेमो बिल (केवल स्थानीय)। बदलाव सीधे आपके फ़ोन के SQLite में सहेजे जाते हैं।',
     manualNotice:
       'अपनी दूध समिति की रसीद पर छपे हुए बिल का विवरण दर्ज करें।',
     formatLabel: 'प्रारूप: {{format}}',
@@ -300,8 +296,6 @@ export const hi: TranslationDictionary = {
     unavailableOfflinePhoto: 'निजी रसीद फ़ोटो ऑफ़लाइन उपलब्ध नहीं है।',
     hideRawText: 'पहचाना गया OCR पाठ छिपाएं',
     viewRawText: 'पहचाना गया OCR पाठ देखें',
-    cloudDemoLocal:
-      'डेमो नमूना बिल केवल इस फ़ोन पर रहता है और Supabase पर अपलोड नहीं होता।',
     cloudSyncedWithPhoto: 'Supabase से सिंक हो गया (निजी रसीद फ़ोटो सहित)।',
     cloudSynced: 'Supabase से सिंक हो गया।',
     cloudFailed: 'क्लाउड सिंक विफल: {{error}}',
@@ -407,7 +401,7 @@ export const hi: TranslationDictionary = {
     calculating: 'डेयरी विश्लेषण की गणना हो रही है...',
     emptyTitle: 'विश्लेषण के लिए डेटा नहीं',
     emptyMessage:
-      'कमाई, मात्रा, Fat और SNF रुझान देखने के लिए दूध बिल स्कैन करें या डेमो डेटा बहाल करें।',
+      'कमाई, मात्रा, Fat और SNF रुझान देखने के लिए दूध समिति का बिल स्कैन करें या मैन्युअल दर्ज करें।',
     periods: {
       this_month: 'इस महीने',
       last_3_months: 'पिछले 3 माह',
@@ -443,7 +437,6 @@ export const hi: TranslationDictionary = {
       fatSnfProtein: 'Fat, SNF, प्रोटीन',
       amount: 'राशि',
     },
-    includeDemoBills: '{{count}} नमूना डेमो बिल शामिल करें',
     preparingCsv: 'CSV तैयार हो रहा है...',
     downloadCsv: 'CSV डाउनलोड करें',
     shareCsvLink: 'WhatsApp / ईमेल से CSV साझा करें',
@@ -463,7 +456,6 @@ export const hi: TranslationDictionary = {
   profile: {
     headerTitle: 'प्रोफ़ाइल और सेटिंग्स',
     loadingProfile: 'प्रोफ़ाइल लोड हो रही है...',
-    offlineDemoMode: 'ऑफ़लाइन डेमो मोड',
     notSignedIn: 'लॉग इन नहीं है',
     editProfileA11y: 'किसान प्रोफ़ाइल और क्लाउड सेटिंग्स बदलें',
     syncingWithSupabase: 'Supabase से सिंक हो रहा है...',
@@ -486,8 +478,7 @@ export const hi: TranslationDictionary = {
     farmerSocietyDetails: 'किसान और समिति विवरण',
     localSqliteStorage: 'स्थानीय SQLite स्टोरेज',
     storageSummary:
-      'इस फ़ोन में {{total}} रिकॉर्ड सहेजे गए हैं ({{demo}} डेमो नमूना, {{real}} वास्तविक बिल)।',
-    restoreSampleDemo: 'नमूना डेमो बिल बहाल करें',
+      'इस फ़ोन में {{total}} बिल रिकॉर्ड सहेजे गए हैं।',
     clearLocalRecords: 'स्थानीय रिकॉर्ड साफ़ करें',
     form: {
       farmerName: 'किसान का नाम',
@@ -513,10 +504,8 @@ export const hi: TranslationDictionary = {
     alerts: {
       clearTitle: 'सभी दूध रिकॉर्ड हटाएं?',
       clearMsg:
-        'यह इस डिवाइस के SQLite से सभी डेमो और स्थानीय दूध बिल हटा देगा। Supabase पर आपके क्लाउड रिकॉर्ड सुरक्षित रहेंगे।',
+        'यह इस डिवाइस के SQLite से सभी स्थानीय दूध बिल हटा देगा। Supabase पर आपके क्लाउड रिकॉर्ड सुरक्षित रहेंगे।',
       clearAllAction: 'सभी हटाएं',
-      demoRestoredTitle: 'डेमो डेटा बहाल हुआ',
-      demoRestoredMsg: 'नमूना डेमो दूध बिल SQLite में तैयार हैं।',
       returnWelcomeTitle: 'स्वागत स्क्रीन पर लौटें?',
       returnWelcomeMsg:
         'आपके स्थानीय SQLite दूध रिकॉर्ड आपके फ़ोन में सुरक्षित रहेंगे।',
