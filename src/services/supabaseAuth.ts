@@ -1,5 +1,6 @@
 import type { Session, User } from '@supabase/supabase-js';
 import * as AuthSession from 'expo-auth-session';
+import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
 
@@ -41,6 +42,7 @@ export function getSupabaseRedirectUri(): string {
   return AuthSession.makeRedirectUri({
     scheme: 'mydairyapp',
     path: 'auth/callback',
+    native: 'mydairyapp://auth/callback',
   });
 }
 
@@ -194,6 +196,10 @@ async function performSessionCompletion(
   };
 }
 
+export function hasPendingCallbackExchange(): boolean {
+  return inFlightCallbackExchanges.size > 0;
+}
+
 /**
  * Completes a Supabase OAuth session from extracted callback parameters.
  * Deduplicates concurrent or repeated exchanges for the same auth code/token.
@@ -216,16 +222,21 @@ export async function completeSupabaseSessionFromParams(
     }
   }
 
-  const exchangePromise = performSessionCompletion(params).then((result) => {
-    if (dedupeKey) {
-      inFlightCallbackExchanges.delete(dedupeKey);
-      completedCallbackExchanges.set(dedupeKey, {
-        result,
-        timestamp: Date.now(),
-      });
-    }
-    return result;
-  });
+  const exchangePromise = performSessionCompletion(params)
+    .then((result) => {
+      if (dedupeKey && (result.session || result.cancelled)) {
+        completedCallbackExchanges.set(dedupeKey, {
+          result,
+          timestamp: Date.now(),
+        });
+      }
+      return result;
+    })
+    .finally(() => {
+      if (dedupeKey) {
+        inFlightCallbackExchanges.delete(dedupeKey);
+      }
+    });
 
   if (dedupeKey) {
     inFlightCallbackExchanges.set(dedupeKey, exchangePromise);
@@ -316,9 +327,60 @@ export async function signInWithGoogleSupabase(): Promise<{
       };
     }
 
-    const browserResult = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
+    let browserResult: WebBrowser.WebBrowserAuthSessionResult;
+    try {
+      browserResult = await WebBrowser.openAuthSessionAsync(data.url, redirectTo);
+    } catch (browserError) {
+      // Some Android OEM devices fail to launch Chrome Custom Tabs; fall back to
+      // opening the system browser so mydairyapp://auth/callback completes auth.
+      try {
+        await Linking.openURL(data.url);
+        return {
+          result: {
+            status: 'redirecting',
+            message: 'Redirecting to Google Sign-In...',
+          },
+          session: null,
+        };
+      } catch {
+        return {
+          result: {
+            status: 'error',
+            message:
+              browserError instanceof Error
+                ? browserError.message
+                : 'Unable to open browser for Google Sign-In.',
+          },
+          session: null,
+        };
+      }
+    }
 
     if (browserResult.type === 'cancel' || browserResult.type === 'dismiss') {
+      if (inFlightCallbackExchanges.size > 0) {
+        return {
+          result: {
+            status: 'redirecting',
+            message: 'Completing Google Sign-In...',
+          },
+          session: null,
+        };
+      }
+
+      const { data: existingSessionData } = await supabase.auth.getSession();
+      if (existingSessionData.session) {
+        const mappedExisting = mapSupabaseUser(existingSessionData.session.user);
+        return {
+          result: {
+            status: 'success',
+            message: mappedExisting?.email
+              ? `Signed in as ${mappedExisting.email}`
+              : 'Signed in with Google.',
+          },
+          session: existingSessionData.session,
+        };
+      }
+
       return {
         result: {
           status: 'cancelled',

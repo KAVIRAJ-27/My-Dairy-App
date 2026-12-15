@@ -23,6 +23,7 @@ import {
   completeSupabaseSessionFromUrl,
   getSupabaseRedirectUri,
   hasOAuthCallbackParams,
+  hasPendingCallbackExchange,
   mapSupabaseUser,
   signInWithGoogleSupabase,
   signOutSupabase,
@@ -61,8 +62,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [t.auth]);
 
   const [session, setSession] = useState<Session | null>(null);
+  const sessionRef = useRef<Session | null>(null);
+  const isProcessingCallbackRef = useRef<boolean>(false);
   const [isRestoring, setIsRestoring] = useState<boolean>(supabase !== null);
   const [isProcessingCallback, setIsProcessingCallback] = useState<boolean>(false);
+
+  const updateSessionState = useCallback((nextSession: Session | null) => {
+    sessionRef.current = nextSession;
+    setSession(nextSession);
+  }, []);
   const [authStatus, setAuthStatus] = useState<AuthOperationStatus>('idle');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -99,7 +107,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       if (completed.session) {
         const mapped = mapSupabaseUser(completed.session.user);
-        setSession(completed.session);
+        updateSessionState(completed.session);
         setAuthStatus('success');
         setErrorMessage(null);
         setStatusMessage(
@@ -110,7 +118,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         await syncUserToLocalDb(completed.session);
       }
     },
-    [syncUserToLocalDb, t.auth.cancelled, t.auth.signedInAsEmail, t.auth.signedInGeneric, format]
+    [syncUserToLocalDb, t.auth.cancelled, t.auth.signedInAsEmail, t.auth.signedInGeneric, format, updateSessionState]
   );
 
   useEffect(() => {
@@ -140,12 +148,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
         if (error) {
           setErrorMessage(error.message);
-          setSession(null);
+          updateSessionState(null);
           await syncUserToLocalDb(null);
           return;
         }
 
-        setSession(data.session);
+        updateSessionState(data.session);
         await syncUserToLocalDb(data.session);
       } catch (err) {
         if (!cancelled) {
@@ -165,7 +173,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const { data: authListener } = client.auth.onAuthStateChange(
       (_event, nextSession) => {
         if (cancelled) return;
-        setSession(nextSession);
+        updateSessionState(nextSession);
         void syncUserToLocalDb(nextSession);
       }
     );
@@ -174,6 +182,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!hasOAuthCallbackParams(event.url)) {
         return;
       }
+      isProcessingCallbackRef.current = true;
       setIsProcessingCallback(true);
       void completeSupabaseSessionFromUrl(event.url)
         .then(async (completed) => {
@@ -192,6 +201,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           }
         })
         .finally(() => {
+          isProcessingCallbackRef.current = false;
           if (!cancelled) {
             setIsProcessingCallback(false);
           }
@@ -203,7 +213,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       authListener.subscription.unsubscribe();
       linkSub.remove();
     };
-  }, [applyCallbackCompletion, syncUserToLocalDb]);
+  }, [applyCallbackCompletion, syncUserToLocalDb, updateSessionState]);
 
   const handleCallbackParams = useCallback(
     async (params: Record<string, string>) => {
@@ -221,7 +231,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const { result, session: newSession } = await signInWithGoogleSupabase();
 
     if (result.status === 'success' && newSession) {
-      setSession(newSession);
+      updateSessionState(newSession);
       setAuthStatus('success');
       setStatusMessage(result.message ?? t.auth.signedInGeneric);
       await syncUserToLocalDb(newSession);
@@ -233,6 +243,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return result;
     }
 
+    if (sessionRef.current) {
+      const mapped = mapSupabaseUser(sessionRef.current.user);
+      const message = mapped?.email
+        ? format(t.auth.signedInAsEmail, { email: mapped.email })
+        : t.auth.signedInGeneric;
+      setAuthStatus('success');
+      setStatusMessage(message);
+      return { status: 'success', message };
+    }
+
+    if (isProcessingCallbackRef.current || hasPendingCallbackExchange()) {
+      setStatusMessage(t.auth.completingSignIn);
+      return { status: 'redirecting', message: t.auth.completingSignIn };
+    }
+
     if (result.status === 'cancelled') {
       setAuthStatus('cancelled');
       setStatusMessage(result.message ?? t.auth.cancelled);
@@ -242,7 +267,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setAuthStatus('error');
     setErrorMessage(result.message ?? t.auth.failedGeneric);
     return result;
-  }, [syncUserToLocalDb, t.auth.cancelled, t.auth.failedGeneric, t.auth.redirecting, t.auth.signedInGeneric]);
+  }, [
+    format,
+    syncUserToLocalDb,
+    t.auth.cancelled,
+    t.auth.completingSignIn,
+    t.auth.failedGeneric,
+    t.auth.redirecting,
+    t.auth.signedInAsEmail,
+    t.auth.signedInGeneric,
+    updateSessionState,
+  ]);
 
   const signOut = useCallback(async (): Promise<void> => {
     setAuthStatus('loading');
@@ -256,11 +291,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    setSession(null);
+    updateSessionState(null);
     setAuthStatus('idle');
     setStatusMessage(t.auth.signedOut);
     await syncUserToLocalDb(null);
-  }, [syncUserToLocalDb, t.auth.signedOut]);
+  }, [syncUserToLocalDb, t.auth.signedOut, updateSessionState]);
 
   const clearFeedback = useCallback(() => {
     setStatusMessage(null);

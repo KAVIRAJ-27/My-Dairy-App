@@ -1,10 +1,23 @@
 import 'react-native-url-polyfill/auto';
 
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import * as ExpoCrypto from 'expo-crypto';
 import { AppState, Platform } from 'react-native';
 
 import { supabaseSecureStorage } from '@/services/secureStorage';
 import type { Database } from '@/types/database';
+
+if (Platform.OS !== 'web') {
+  const globalTarget = globalThis as unknown as {
+    crypto?: { getRandomValues?: typeof ExpoCrypto.getRandomValues };
+  };
+  if (!globalTarget.crypto || typeof globalTarget.crypto.getRandomValues !== 'function') {
+    globalTarget.crypto = {
+      ...(globalTarget.crypto ?? {}),
+      getRandomValues: ExpoCrypto.getRandomValues,
+    };
+  }
+}
 
 export const MILK_BILLS_BUCKET = 'milk-bills';
 
@@ -100,6 +113,7 @@ function createSupabaseClientIfConfigured(): SupabaseClient<Database> | null {
       autoRefreshToken: true,
       persistSession: true,
       detectSessionInUrl: false,
+      flowType: 'pkce',
     },
   });
 }

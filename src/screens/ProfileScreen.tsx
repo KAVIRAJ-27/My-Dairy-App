@@ -174,7 +174,15 @@ export default function ProfileScreen() {
     t,
     format,
   } = useLanguage();
-  const { isSignedIn, user, signOut, signInWithGoogle, authStatus, supabaseConfig } = useAuth();
+  const {
+    isSignedIn,
+    user,
+    signOut,
+    signInWithGoogle,
+    authStatus,
+    errorMessage: authErrorMessage,
+    supabaseConfig,
+  } = useAuth();
   const {
     profile,
     dashboard,
@@ -372,23 +380,35 @@ export default function ProfileScreen() {
                 </Pressable>
               </View>
             ) : (
-              <Pressable
-                onPress={() => void signInWithGoogle()}
-                disabled={authStatus === 'loading' || !supabaseConfig.isConfigured}
-                accessibilityRole="button"
-                style={({ pressed }) => [styles.connectGoogleStrip, pressed && styles.pressed]}>
-                <MaterialCommunityIcons name="google" size={16} color="#DB4437" />
-                <Text style={styles.connectGoogleText}>
-                  {authStatus === 'loading'
-                    ? t.welcome.connectingGoogle
-                    : t.profile.signInToBackup}
-                </Text>
-                <MaterialCommunityIcons
-                  name="chevron-right"
-                  size={18}
-                  color={Palette.primary}
-                />
-              </Pressable>
+              <>
+                <Pressable
+                  onPress={() => void signInWithGoogle()}
+                  disabled={authStatus === 'loading' || !supabaseConfig.isConfigured}
+                  accessibilityRole="button"
+                  style={({ pressed }) => [styles.connectGoogleStrip, pressed && styles.pressed]}>
+                  <MaterialCommunityIcons name="google" size={16} color="#DB4437" />
+                  <Text style={styles.connectGoogleText}>
+                    {authStatus === 'loading'
+                      ? t.welcome.connectingGoogle
+                      : t.profile.signInToBackup}
+                  </Text>
+                  <MaterialCommunityIcons
+                    name="chevron-right"
+                    size={18}
+                    color={Palette.primary}
+                  />
+                </Pressable>
+                {authErrorMessage ? (
+                  <View style={styles.authErrorStrip}>
+                    <MaterialCommunityIcons
+                      name="alert-circle-outline"
+                      size={16}
+                      color={Palette.danger}
+                    />
+                    <Text style={styles.authErrorText}>{authErrorMessage}</Text>
+                  </View>
+                ) : null}
+              </>
             )}
           </View>
 
@@ -936,6 +956,22 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     color: Palette.primaryDark,
+  },
+  authErrorStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: 9,
+    backgroundColor: '#FEE2E2',
+    borderTopWidth: 1,
+    borderTopColor: '#FECACA',
+  },
+  authErrorText: {
+    flex: 1,
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: Palette.danger,
   },
   menuCard: {
     backgroundColor: Palette.surface,
