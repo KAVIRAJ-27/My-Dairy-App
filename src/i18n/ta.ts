@@ -188,6 +188,8 @@ export const ta: TranslationDictionary = {
     cropA11y: 'கேமராவில் படம் எடுத்து வெட்டு',
     progressReadingDefault: 'அச்சிடப்பட்ட பால் பில் படிக்கப்படுகிறது (OCR)...',
     progressPreparing: 'படிப்பதற்காக படம் தயாராகிறது...',
+    progressCloudAi: 'AI OCR மூலம் பில் அமைப்பு படிக்கப்படுகிறது...',
+    progressCloudFallback: 'கிளவுட் OCR இல்லை — சாதனத்தில் படிக்கப்படுகிறது...',
     progressPass1: 'பில் எழுத்துகள் படிக்கப்படுகின்றன (நிலை 1)...',
     progressRefining: 'பில் தெளிவை மேம்படுத்தி மீண்டும் படிக்கிறது...',
     progressRotating: 'மாற்றுத் திசையில் சரிபார்க்கிறது...',

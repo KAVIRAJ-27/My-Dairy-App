@@ -37,7 +37,7 @@ import {
   persistBillImageLocally,
   validateSupportedBillImage,
 } from '@/services/imageStorage';
-import { isOnDeviceOcrAvailable, runOnDeviceBillOcr } from '@/services/ocrService';
+import { isAnyOcrAvailable, runMilkBillOcr } from '@/services/ocrService';
 import { createPendingScanDraft } from '@/services/scanDraftStore';
 
 export default function ScanBillScreen() {
@@ -58,11 +58,13 @@ export default function ScanBillScreen() {
   const [ocrProgressText, setOcrProgressText] = useState<string | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
 
-  const ocrSupported = isOnDeviceOcrAvailable();
+  const ocrSupported = isAnyOcrAvailable();
   const isWeb = Platform.OS === 'web';
 
   const translateOcrStage = (stage: string): string => {
     if (stage === 'Preparing image for reading...') return t.scan.progressPreparing;
+    if (stage === 'Reading bill layout with AI OCR...') return t.scan.progressCloudAi;
+    if (stage === 'Cloud OCR unavailable — reading on-device...') return t.scan.progressCloudFallback;
     if (stage === 'Reading printed bill text (Pass 1)...') return t.scan.progressPass1;
     if (stage === 'Refining bill focus and retrying...') return t.scan.progressRefining;
     if (stage === 'Checking alternate orientation...') return t.scan.progressRotating;
@@ -234,7 +236,7 @@ export default function ScanBillScreen() {
     setIsExtractingOcr(true);
     try {
       const savedImageUri = await ensurePersistedImage();
-      const extraction = await runOnDeviceBillOcr(
+      const extraction = await runMilkBillOcr(
         savedImageUri,
         capturedMimeType,
         (stage) => setOcrProgressText(translateOcrStage(stage))

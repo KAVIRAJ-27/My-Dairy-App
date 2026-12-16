@@ -47,6 +47,9 @@ export interface OcrBillExtraction {
   isLikelyDairyBill?: boolean;
   multiReceiptCount?: number;
   preprocessingApplied?: string[];
+  engineUsed?: 'paddleocr-pp-structurev3' | 'on-device';
+  processingTimeMs?: number;
+  extraQualityMetrics?: Record<string, string>;
 }
 
 export type OcrFieldKey =

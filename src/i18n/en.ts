@@ -188,6 +188,8 @@ export const en = {
     cropA11y: 'Capture and crop with system camera',
     progressReadingDefault: 'Reading printed milk bill (OCR)...',
     progressPreparing: 'Preparing image for reading...',
+    progressCloudAi: 'Reading bill layout with AI OCR...',
+    progressCloudFallback: 'Cloud OCR unavailable — reading on-device...',
     progressPass1: 'Reading printed bill text (Pass 1)...',
     progressRefining: 'Refining bill focus and retrying...',
     progressRotating: 'Checking alternate orientation...',

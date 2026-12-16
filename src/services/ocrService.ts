@@ -1,3 +1,4 @@
+import * as Network from 'expo-network';
 import { extractTextFromImage, isSupported as isOcrNativeSupported } from 'expo-text-extractor';
 import { Platform } from 'react-native';
 
@@ -9,9 +10,26 @@ import {
   prepareNormalizedOcrImage,
 } from '@/services/imagePreprocessor';
 import { validateSupportedBillImage } from '@/services/imageStorage';
+import {
+  getCloudOcrServiceUrl,
+  isCloudOcrConfigured,
+  mapPaddleStructureResponseToExtraction,
+  type PaddleStructureApiResponse,
+  type PaddleStructureFieldPayload,
+} from '@/services/paddleOcrMapper';
+import { supabase } from '@/services/supabase';
 import type { OcrBillExtraction } from '@/types/ocr';
 
-export { parseDairyBillText };
+export {
+  getCloudOcrServiceUrl,
+  isCloudOcrConfigured,
+  mapPaddleStructureResponseToExtraction,
+  parseDairyBillText,
+  type PaddleStructureApiResponse,
+  type PaddleStructureFieldPayload,
+};
+
+const CLOUD_OCR_TIMEOUT_MS = 35_000;
 
 function normalizeImagePathForExtractor(uri: string): string {
   if (uri.startsWith('file://')) {
@@ -22,6 +40,10 @@ function normalizeImagePathForExtractor(uri: string): string {
 
 export function isOnDeviceOcrAvailable(): boolean {
   return Platform.OS !== 'web' && Boolean(isOcrNativeSupported);
+}
+
+export function isAnyOcrAvailable(): boolean {
+  return isCloudOcrConfigured() || isOnDeviceOcrAvailable();
 }
 
 function scoreExtractionCompleteness(ex: OcrBillExtraction): number {
@@ -86,6 +108,7 @@ export async function runOnDeviceBillOcr(
     );
     let bestExtraction = parseDairyBillText(Array.isArray(firstBlocks) ? firstBlocks : []);
     bestExtraction.preprocessingApplied = [...normalized.appliedSteps];
+    bestExtraction.engineUsed = 'on-device';
 
     // Adaptive Pass 2: center-focus crop to exclude outer fingers / overlay banners
     if (needsAdaptiveRetryPass(bestExtraction)) {
@@ -113,6 +136,7 @@ export async function runOnDeviceBillOcr(
             ...normalized.appliedSteps,
             ...centered.appliedSteps,
           ];
+          retryExtraction.engineUsed = 'on-device';
           bestExtraction = retryExtraction;
         }
       }
@@ -140,6 +164,7 @@ export async function runOnDeviceBillOcr(
             ...normalized.appliedSteps,
             ...rotated.appliedSteps,
           ];
+          rotExtraction.engineUsed = 'on-device';
           bestExtraction = rotExtraction;
         }
       }
@@ -149,4 +174,160 @@ export async function runOnDeviceBillOcr(
   } finally {
     await cleanupOcrTempFiles(tempFilesToCleanup);
   }
+}
+
+async function isNetworkOnline(): Promise<boolean> {
+  try {
+    const state = await Network.getNetworkStateAsync();
+    if (!state.isConnected) return false;
+    if (state.isInternetReachable === false) return false;
+    return true;
+  } catch {
+    return Platform.OS === 'web' && typeof navigator !== 'undefined'
+      ? navigator.onLine
+      : false;
+  }
+}
+
+/**
+ * Calls the authenticated PaddleOCR PP-StructureV3 FastAPI endpoint using the
+ * signed-in farmer's Supabase access token (no static secrets shipped in APK).
+ */
+export async function runCloudPaddleOcr(
+  imageUri: string,
+  mimeType?: string | null,
+  onProgress?: (stageLabel: string) => void
+): Promise<OcrBillExtraction> {
+  const ocrServiceUrl = getCloudOcrServiceUrl();
+  if (!ocrServiceUrl) {
+    throw new Error('Cloud PaddleOCR service URL is not configured.');
+  }
+
+  const imageCheck = validateSupportedBillImage(imageUri, mimeType);
+  if (!imageCheck.valid) {
+    throw new Error(imageCheck.error ?? 'Unsupported bill image format.');
+  }
+
+  const online = await isNetworkOnline();
+  if (!online) {
+    throw new Error('OFFLINE_NETWORK');
+  }
+
+  const tempFilesToCleanup: string[] = [];
+
+  try {
+    onProgress?.('Preparing image for reading...');
+    const normalized = await prepareNormalizedOcrImage(imageUri);
+    if (normalized.isTemporary) {
+      tempFilesToCleanup.push(normalized.uri);
+    }
+
+    const headers: Record<string, string> = {};
+    if (supabase) {
+      const { data } = await supabase.auth.getSession();
+      const accessToken = data.session?.access_token;
+      if (accessToken) {
+        headers.Authorization = `Bearer ${accessToken}`;
+      }
+    }
+
+    const formData = new FormData();
+    const ext = imageCheck.extension || 'jpg';
+    const uploadMime =
+      ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
+
+    if (Platform.OS === 'web') {
+      const blobResp = await fetch(normalized.uri);
+      const blob = await blobResp.blob();
+      formData.append('file', blob, `milk-bill.${ext}`);
+    } else {
+      formData.append('file', {
+        uri: normalized.uri,
+        name: `milk-bill.${ext}`,
+        type: uploadMime,
+      } as unknown as Blob);
+    }
+
+    const enableTamil =
+      process.env.EXPO_PUBLIC_OCR_ENABLE_TAMIL?.trim().toLowerCase() === 'true';
+    formData.append('enable_tamil', enableTamil ? 'true' : 'false');
+
+    onProgress?.('Reading bill layout with AI OCR...');
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), CLOUD_OCR_TIMEOUT_MS);
+
+    let response: Response;
+    try {
+      response = await fetch(`${ocrServiceUrl}/api/v1/ocr/scan-milk-bill`, {
+        method: 'POST',
+        headers,
+        body: formData,
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timeoutId);
+    }
+
+    if (!response.ok) {
+      let detail = `HTTP ${response.status}`;
+      try {
+        const errJson = (await response.json()) as { detail?: string };
+        if (errJson?.detail) {
+          detail = errJson.detail;
+        }
+      } catch {
+        // Keep generic HTTP status code detail.
+      }
+      throw new Error(`Cloud OCR request failed (${detail}).`);
+    }
+
+    const payload = (await response.json()) as PaddleStructureApiResponse;
+    return mapPaddleStructureResponseToExtraction(payload, normalized.appliedSteps);
+  } finally {
+    await cleanupOcrTempFiles(tempFilesToCleanup);
+  }
+}
+
+/**
+ * Configurable OCR workflow:
+ * - Primary: PaddleOCR PP-StructureV3 FastAPI endpoint (when configured & online)
+ * - Fallback: On-device ML Kit / Apple Vision OCR (when offline or cloud fails)
+ */
+export async function runMilkBillOcr(
+  imageUri: string,
+  mimeType?: string | null,
+  onProgress?: (stageLabel: string) => void
+): Promise<OcrBillExtraction> {
+  if (isCloudOcrConfigured()) {
+    try {
+      return await runCloudPaddleOcr(imageUri, mimeType, onProgress);
+    } catch (cloudErr) {
+      if (!isOnDeviceOcrAvailable()) {
+        if (cloudErr instanceof Error && cloudErr.message === 'OFFLINE_NETWORK') {
+          throw new Error(
+            'You are offline. Connect to the internet for AI OCR, or enter bill details manually.'
+          );
+        }
+        throw cloudErr instanceof Error
+          ? cloudErr
+          : new Error('Unable to reach the cloud OCR service.');
+      }
+
+      onProgress?.('Cloud OCR unavailable — reading on-device...');
+      const localResult = await runOnDeviceBillOcr(imageUri, mimeType, onProgress);
+      const reason =
+        cloudErr instanceof Error && cloudErr.message === 'OFFLINE_NETWORK'
+          ? 'Device is offline.'
+          : cloudErr instanceof Error
+            ? cloudErr.message
+            : 'Cloud OCR unavailable.';
+      localResult.warnings = [
+        ...localResult.warnings,
+        `Used on-device OCR fallback (${reason})`,
+      ];
+      return localResult;
+    }
+  }
+
+  return runOnDeviceBillOcr(imageUri, mimeType, onProgress);
 }

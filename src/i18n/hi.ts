@@ -188,6 +188,8 @@ export const hi: TranslationDictionary = {
     cropA11y: 'सिस्टम कैमरे से फ़ोटो लेकर क्रॉप करें',
     progressReadingDefault: 'छपा हुआ दूध बिल पढ़ा जा रहा है (OCR)...',
     progressPreparing: 'पढ़ने के लिए फ़ोटो तैयार हो रही है...',
+    progressCloudAi: 'AI OCR से बिल लेआउट पढ़ा जा रहा है...',
+    progressCloudFallback: 'क्लाउड OCR उपलब्ध नहीं — डिवाइस पर पढ़ा जा रहा है...',
     progressPass1: 'बिल के अक्षर पढ़े जा रहे हैं (चरण 1)...',
     progressRefining: 'बिल फ़ोकस सुधारकर पुनः पढ़ा जा रहा है...',
     progressRotating: 'वैकल्पिक दिशा में जांच हो रही है...',

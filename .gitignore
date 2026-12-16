@@ -63,3 +63,14 @@ example
 # generated native folders
 /ios
 /android
+
+# Python OCR service virtual environment & caches
+ocr-service/.venv/
+ocr-service/.env
+ocr-service/.env.*
+!ocr-service/.env.example
+ocr-service/**/__pycache__/
+**/__pycache__/
+*.pyc
+.pytest_cache/
+ocr-service/output/
