@@ -80,6 +80,22 @@ def validate_milk_bill_fields(
         allow_zero=True,
     )
     rate = _validate_numeric_bounds(fields.rate_per_litre, 1.0, 500.0, "Rate per litre", warnings)
+    gross = _validate_numeric_bounds(
+        fields.gross_amount,
+        0.0,
+        500000.0,
+        "Gross amount",
+        warnings,
+        allow_zero=True,
+    )
+    deductions = _validate_numeric_bounds(
+        fields.deductions_amount,
+        0.0,
+        500000.0,
+        "Deductions",
+        warnings,
+        allow_zero=True,
+    )
     amount = _validate_numeric_bounds(
         fields.total_amount,
         0.0,
@@ -89,8 +105,7 @@ def validate_milk_bill_fields(
         allow_zero=True,
     )
 
-    # Cross-field consistency check: Quantity * Rate vs Total Amount
-    # Flag divergence strictly as needs_review without changing the printed amount.
+    # Guard against confusing Rate per Litre with Total Amount when both and Qty exist
     if (
         is_likely_dairy_bill
         and qty.value is not None
@@ -100,19 +115,61 @@ def validate_milk_bill_fields(
         qty_f = float(qty.value)
         rate_f = float(rate.value)
         amt_f = float(amount.value)
-        expected_total = qty_f * rate_f
-        diff = abs(expected_total - amt_f)
-        if amt_f > 0 and diff > max(2.5, amt_f * 0.05):
+
+        if qty_f > 1.25 and amt_f > 0 and amt_f <= rate_f * 1.01 and abs(qty_f * rate_f - amt_f) > 5.0:
+            rate = rate.model_copy(
+                update={
+                    "confidence": min(rate.confidence, 0.62),
+                    "confidence_tier": "medium",
+                    "validation_status": "needs_review",
+                    "needs_review": True,
+                }
+            )
             amount = amount.model_copy(
                 update={
-                    "confidence": min(amount.confidence, 0.65),
+                    "confidence": min(amount.confidence, 0.62),
                     "confidence_tier": "medium",
                     "validation_status": "needs_review",
                     "needs_review": True,
                 }
             )
             warnings.append(
-                "Extracted Total Amount differs noticeably from Quantity × Rate. Verify all three numbers against your printed bill."
+                "Total Amount is not higher than Rate per Litre despite quantity above 1.25 L. Verify Rate vs Total Amount."
+            )
+        else:
+            # Cross-field consistency check: Quantity * Rate (less deductions) vs Total Amount
+            expected_base = qty_f * rate_f
+            ded_f = float(deductions.value) if deductions.value is not None else 0.0
+            diff_raw = abs(expected_base - amt_f)
+            diff_after_ded = abs((expected_base - ded_f) - amt_f)
+            best_diff = min(diff_raw, diff_after_ded)
+            if amt_f > 0 and best_diff > max(2.5, amt_f * 0.05):
+                amount = amount.model_copy(
+                    update={
+                        "confidence": min(amount.confidence, 0.65),
+                        "confidence_tier": "medium",
+                        "validation_status": "needs_review",
+                        "needs_review": True,
+                    }
+                )
+                warnings.append(
+                    "Extracted Total Amount differs noticeably from Quantity × Rate. Verify all three numbers against your printed bill."
+                )
+
+    if gross.value is not None and deductions.value is not None and amount.value is not None:
+        net_expected = float(gross.value) - float(deductions.value)
+        amt_f = float(amount.value)
+        if abs(net_expected - amt_f) > max(2.0, amt_f * 0.03):
+            amount = amount.model_copy(
+                update={
+                    "confidence": min(amount.confidence, 0.68),
+                    "confidence_tier": "medium",
+                    "validation_status": "needs_review",
+                    "needs_review": True,
+                }
+            )
+            warnings.append(
+                "Total Payable differs from Gross Amount minus Deductions. Verify the final payable amount."
             )
 
     updated = fields.model_copy(
@@ -123,6 +180,8 @@ def validate_milk_bill_fields(
             "protein_percentage": protein,
             "water_percentage": water,
             "rate_per_litre": rate,
+            "gross_amount": gross,
+            "deductions_amount": deductions,
             "total_amount": amount,
         }
     )

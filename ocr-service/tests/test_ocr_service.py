@@ -22,6 +22,19 @@ def _make_jpeg_bytes(width: int = 320, height: int = 480) -> bytes:
     return buf.getvalue()
 
 
+def _lines_from_texts(texts: list[str]):
+    tokens = [
+        RawOcrToken(
+            text=txt,
+            confidence=0.95,
+            bbox=[10, 10 + i * 30, 300, 30 + i * 30],
+            block_index=i,
+        )
+        for i, txt in enumerate(texts)
+    ]
+    return reconstruct_spatial_lines(tokens)
+
+
 def test_spatial_line_clustering_pairs_columns():
     tokens = [
         RawOcrToken(text="FAT", confidence=0.98, bbox=[10, 100, 60, 120], block_index=0),
@@ -237,3 +250,149 @@ def test_fastapi_auth_validation_and_error_handling(monkeypatch):
     assert body["fields"]["fat_percentage"]["value"] == 4.5
     assert body["fields"]["snf_percentage"]["value"] == 8.6
     assert body["fields"]["total_amount"]["value"] == 150.0
+
+
+def test_optional_farmer_name_and_society_unique_id_extraction():
+    # Scenario 1 & 3: Bill without farmer name, only DCS/Society ID (no Bill No.) + date/amount separation
+    lines = _lines_from_texts(
+        [
+            "FARMER COLLECTION SLIP",
+            "DCS ID : 00904204022",
+            "DCS NAME : PANCHALA DAIRY",
+            "Date : 14-12-2026",
+            "Shift : M",
+            "Weight : 10.50 L",
+            "Fat : 4.8 %",
+            "SNF : 8.5 %",
+            "Rate/Litre : Rs. 42.00",
+            "Total Amount : Rs. 441.00",
+        ]
+    )
+    fields, fmt, _, warnings = extract_milk_bill_intelligence(lines, [])
+    assert fmt.is_likely_dairy_bill is True
+    assert fields.farmer_name.value is None
+    assert fields.farmer_name.validation_status == "missing"
+    assert fields.farmer_name.needs_review is False
+    assert fields.society_id.value == "00904204022"
+    assert fields.bill_number.value == "00904204022"
+    assert fields.rate_per_litre.value == 42.0
+    assert fields.total_amount.value == 441.0
+    assert warnings == []
+
+
+def test_farmer_name_and_multiple_identifiers_preserved():
+    # Scenario 2 & identifier non-confusion: preserves Bill No., Society ID, Farmer No. + Farmer Name
+    lines = _lines_from_texts(
+        [
+            "Sri Lakshmi Milk Producers Society",
+            "Receipt No : RCPT-0092",
+            "Society ID : SOC-402",
+            "Member No : M-1045",
+            "Farmer Name : Karthikeyan S",
+            "Date : 15-12-2026 (E)",
+            "Qty : 6.00 L",
+            "Fat : 5.0 %",
+            "SNF : 8.7 %",
+            "Total Amount : 270.00",
+        ]
+    )
+    fields, fmt, _, warnings = extract_milk_bill_intelligence(lines, [])
+    assert fmt.is_likely_dairy_bill is True
+    assert fields.farmer_name.value == "Karthikeyan S"
+    assert fields.bill_number.value == "RCPT-0092"
+    assert fields.society_id.value == "SOC-402"
+    assert fields.farmer_id.value == "M-1045"
+    # Scenario 6: Total amount without printed rate leaves rate_per_litre None cleanly
+    assert fields.rate_per_litre.value is None
+    assert fields.total_amount.value == 270.0
+    assert warnings == []
+
+
+def test_multiple_amount_columns_and_columnar_layout():
+    # Scenario 4, 5 & 8: Both Rate & multiple amount columns (Gross, Deductions, Net Payable)
+    lines = _lines_from_texts(
+        [
+            "KAVERI MILK SOCIETY",
+            "Unique Collection No : UCN-7741",
+            "Date : 16-12-2026  Shift : Morning",
+            "Qty(L)  |  Fat  |  SNF  |  Rate/L  |  Gross Amt  |  Deduction  |  Net Payable",
+            "10.00   |  4.5  |  8.5  |  52.00   |  520.00     |  20.00      |  500.00",
+        ]
+    )
+    fields, fmt, _, warnings = extract_milk_bill_intelligence(lines, [])
+    assert fields.bill_number.value == "UCN-7741"
+    assert fields.milk_quantity.value == 10.0
+    assert fields.rate_per_litre.value == 52.0
+    assert fields.gross_amount.value == 520.0
+    assert fields.deductions_amount.value == 20.0
+    assert fields.total_amount.value == 500.0
+    assert warnings == []
+
+
+def test_hindi_and_tamil_labels_and_swapped_rate_guard():
+    # Scenario 7a: Hindi bill labels with deductions
+    hindi_lines = _lines_from_texts(
+        [
+            "श्री कृष्ण दुग्ध डेयरी समिति",
+            "बिल नं : 0458",
+            "किसान कोड : K-209",
+            "किसान का नाम : रमेश यादव",
+            "दिनांक : 12-12-2026  पाली : प्रातः",
+            "मात्रा : 8.00",
+            "फैट : 6.0",
+            "एस.एन.एफ : 8.8",
+            "दर : 50.00",
+            "सकल राशि : 400.00",
+            "कटौती : 15.00",
+            "देय राशि : 385.00",
+        ]
+    )
+    h_fields, h_fmt, _, h_warn = extract_milk_bill_intelligence(hindi_lines, [])
+    assert h_fmt.is_likely_dairy_bill is True
+    assert h_fields.bill_number.value == "0458"
+    assert h_fields.farmer_id.value == "K-209"
+    assert h_fields.farmer_name.value == "रमेश यादव"
+    assert h_fields.session.value == "Morning"
+    assert h_fields.rate_per_litre.value == 50.0
+    assert h_fields.gross_amount.value == 400.0
+    assert h_fields.deductions_amount.value == 15.0
+    assert h_fields.total_amount.value == 385.0
+    assert h_warn == []
+
+    # Scenario 7b: Tamil labels with per-litre rate and total payable
+    tamil_lines = _lines_from_texts(
+        [
+            "சேலம் பால் உற்பத்தியாளர் சங்கம்",
+            "ரசீது எண் : TN-312",
+            "உறுப்பினர் எண் : F882",
+            "தேதி : 10-12-2026  மாலை",
+            "அளவு : 5.00 L",
+            "கொழுப்பு : 4.5 %",
+            "எஸ்.என்.எப் : 8.6 %",
+            "லிட்டர் விலை : 40.00",
+            "மொத்த தொகை : 200.00",
+        ]
+    )
+    t_fields, t_fmt, _, t_warn = extract_milk_bill_intelligence(tamil_lines, [])
+    assert t_fmt.is_likely_dairy_bill is True
+    assert t_fields.bill_number.value == "TN-312"
+    assert t_fields.farmer_id.value == "F882"
+    assert t_fields.farmer_name.value is None
+    assert t_fields.rate_per_litre.value == 40.0
+    assert t_fields.total_amount.value == 200.0
+    assert t_warn == []
+
+    # Uncertain Rate vs Amount distinction guard (amount <= rate when qty > 1.25)
+    swapped_lines = _lines_from_texts(
+        [
+            "AMUL AMCS",
+            "Qty : 10.00 L",
+            "FAT : 4.5  SNF : 8.5",
+            "Rate : 450.00",
+            "Total Amount : 45.00",
+        ]
+    )
+    s_fields, _, _, s_warn = extract_milk_bill_intelligence(swapped_lines, [])
+    assert s_fields.rate_per_litre.needs_review is True
+    assert s_fields.total_amount.needs_review is True
+    assert any("Rate per Litre" in w for w in s_warn)

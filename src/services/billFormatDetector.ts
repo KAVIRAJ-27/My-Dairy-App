@@ -142,12 +142,16 @@ export function detectBillFormat(lines: string[]): DetectedBillFormat {
   if (/\.{4,}/.test(joined)) amcuScore += 15;
   if (/hindustan\s*thermostatics/i.test(joined)) amcuScore += 20;
 
-  // General dairy signals
-  if (/\bfat\b/i.test(joined)) genericDairyScore += 30;
-  if (/\bs\.?n\.?f\.?\b/i.test(joined)) genericDairyScore += 30;
-  if (/\bprotein\b/i.test(joined)) genericDairyScore += 15;
-  if (/\b(cow|buffalo|buff|mixed|milk\s*type)\b/i.test(joined)) genericDairyScore += 20;
-  if (/\b(milk|dairy|society|collection)\b/i.test(joined)) genericDairyScore += 15;
+  // General dairy signals (English, Tamil, Hindi)
+  if (/\bfat\b|கொழுப்பு|फैट|वसा/i.test(joined)) genericDairyScore += 30;
+  if (/\bs\.?n\.?f\.?\b|எஸ்\.?என்\.?எப்|एस\.?एन\.?एफ/i.test(joined)) genericDairyScore += 30;
+  if (/\bprotein\b|புரதம்|प्रोटीन/i.test(joined)) genericDairyScore += 15;
+  if (/\b(cow|buffalo|buff|mixed|milk\s*type)\b|பசு|எருமை|பால்|गाय|भैंस|दूध/i.test(joined)) {
+    genericDairyScore += 20;
+  }
+  if (/\b(milk|dairy|society|collection)\b|சங்கம்|பால்\s*சங்கம்|डेयरी|समिति|संकलन/i.test(joined)) {
+    genericDairyScore += 15;
+  }
 
   // Strong non-dairy receipt signals (fuel pumps, restaurants, grocery stores, ration slips)
   if (/\b(cgst|sgst|igst|gstin|taxable\s*amount)\b/i.test(joined)) negativeNonDairyScore += 45;

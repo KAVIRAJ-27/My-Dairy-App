@@ -217,7 +217,7 @@ const SAMPLE_TEST_CASES: SampleTestCase[] = [
       societyName: 'SHIVPUR',
       farmerCode: '0002',
       farmerName: 'Ankit Kumar',
-      billNumber: null,
+      billNumber: '00904204022',
       collectionDate: '2026-11-01',
       shift: 'Evening',
       milkType: 'Mixed',
@@ -470,6 +470,59 @@ assertEqual(edgeParsed.billNumber.value, '00084', 'Leading zero bill number');
 assertEqual(edgeParsed.quantityLiters.value, 12.5, 'Comma decimal quantity');
 assertEqual(edgeParsed.fatPercent.value, 6.5, 'Comma decimal fat');
 assertEqual(edgeParsed.snfPercent.value, 8.9, 'Comma decimal SNF');
+
+// Scenario 1 & 3: No farmer name + only Society/DCS ID (not confused with date/amount)
+const noNameSocietyId = parseDairyBillText([
+  'FARMER COLLECTION SLIP\nDCS ID: 00904204022\nDCS NAME: PANCHALA DAIRY\nDate: 14-12-2026\nShift: M\nWeight: 10.50 L\nFat: 4.8 %\nSNF: 8.5 %\nRate/Litre: 42.00\nTotal Amount: 441.00',
+]);
+assertEqual(noNameSocietyId.isLikelyDairyBill, true, 'No farmer name still detected as dairy bill');
+assertEqual(noNameSocietyId.farmerName.value, null, 'Missing farmer name stays null');
+assertEqual(noNameSocietyId.farmerName.confidence, 'missing', 'Missing farmer name tier is missing');
+assertEqual(noNameSocietyId.societyId?.value, '00904204022', 'DCS ID extracted as societyId');
+assertEqual(noNameSocietyId.billNumber.value, '00904204022', 'DCS ID falls back cleanly to billNumber');
+assertEqual(noNameSocietyId.ratePerLiter.value, 42.0, 'Rate extracted separately');
+assertEqual(noNameSocietyId.totalAmount.value, 441.0, 'Total extracted separately');
+assertEqual(noNameSocietyId.warnings.length, 0, 'No warnings when optional farmer name omitted');
+
+// Scenario 4 & 5: Multi-column layout with Rate/L, Gross Amount, Deductions & Net Payable
+const multiAmountCols = parseDairyBillText([
+  'KAVERI MILK SOCIETY\nUnique Collection No: UCN-7741\nDate: 16-12-2026  Shift: Morning\nQty(L)  |  Fat  |  SNF  |  Rate/L  |  Gross Amt  |  Deduction  |  Net Payable\n10.00   |  4.5  |  8.5  |  52.00   |  520.00     |  20.00      |  500.00',
+]);
+assertEqual(multiAmountCols.billNumber.value, 'UCN-7741', 'Unique Collection No extracted');
+assertEqual(multiAmountCols.ratePerLiter.value, 52.0, 'Columnar Rate/L extracted');
+assertEqual(multiAmountCols.grossAmount?.value, 520.0, 'Columnar Gross Amt extracted');
+assertEqual(multiAmountCols.deductionsAmount?.value, 20.0, 'Columnar Deduction extracted');
+assertEqual(multiAmountCols.totalAmount.value, 500.0, 'Net Payable chosen as final totalAmount');
+
+// Scenario 6: Total amount present, no Rate per Litre
+const noRateBill = parseDairyBillText([
+  'Sri Lakshmi Milk Society\nReceipt No: RCPT-0092\nMember No: M-1045\nFarmer Name: Karthikeyan S\nDate: 15-12-2026 (E)\nQty: 6.00 L\nFat: 5.0 %\nSNF: 8.7 %\nAmount: 270.00',
+]);
+assertEqual(noRateBill.farmerName.value, 'Karthikeyan S', 'Farmer name extracted');
+assertEqual(noRateBill.billNumber.value, 'RCPT-0092', 'Receipt No extracted');
+assertEqual(noRateBill.farmerCode.value, 'M-1045', 'Member No extracted');
+assertEqual(noRateBill.ratePerLiter.value, null, 'Missing rate never invented from total');
+assertEqual(noRateBill.totalAmount.value, 270.0, 'Total extracted when rate missing');
+
+// Scenario 7: Hindi and Tamil bills
+const hindiBill = parseDairyBillText([
+  'श्री कृष्ण दुग्ध डेयरी समिति\nबिल नं: 0458\nकिसान कोड: K-209\nकिसान का नाम: रमेश यादव\nदिनांक: 12-12-2026  पाली: प्रातः\nमात्रा: 8.00\nफैट: 6.0\nएस.एन.एफ: 8.8\nदर: 50.00\nसकल राशि: 400.00\nकटौती: 15.00\nदेय राशि: 385.00',
+]);
+assertEqual(hindiBill.isLikelyDairyBill, true, 'Hindi dairy bill detected');
+assertEqual(hindiBill.billNumber.value, '0458', 'Hindi bill no');
+assertEqual(hindiBill.farmerCode.value, 'K-209', 'Hindi farmer code');
+assertEqual(hindiBill.farmerName.value, 'रमेश यादव', 'Hindi farmer name');
+assertEqual(hindiBill.ratePerLiter.value, 50.0, 'Hindi rate');
+assertEqual(hindiBill.totalAmount.value, 385.0, 'Hindi net payable amount');
+
+const tamilBill = parseDairyBillText([
+  'சேலம் பால் உற்பத்தியாளர் சங்கம்\nரசீது எண்: TN-312\nஉறுப்பினர் எண்: F882\nதேதி: 10-12-2026  மாலை\nஅளவு: 5.00 L\nகொழுப்பு: 4.5 %\nஎஸ்.என்.எப்: 8.6 %\nலிட்டர் விலை: 40.00\nமொத்த தொகை: 200.00',
+]);
+assertEqual(tamilBill.isLikelyDairyBill, true, 'Tamil dairy bill detected');
+assertEqual(tamilBill.billNumber.value, 'TN-312', 'Tamil receipt no');
+assertEqual(tamilBill.farmerCode.value, 'F882', 'Tamil member no');
+assertEqual(tamilBill.ratePerLiter.value, 40.0, 'Tamil rate per litre');
+assertEqual(tamilBill.totalAmount.value, 200.0, 'Tamil total amount');
 
 console.log('=== MULTI-FORMAT OCR TEST METRICS ===');
 for (const [field, s] of stats.entries()) {

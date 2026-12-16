@@ -158,7 +158,9 @@ def parse_html_table(table_index: int, html: str) -> ParsedTable:
                 kw in header_joined
                 for kw in (
                     "fat", "snf", "qty", "weight", "rate", "amt", "amount",
+                    "gross", "net", "payable", "deduction", "bill", "receipt",
                     "milk", "water", "protein", "அளவு", "கொழுப்பு", "தொகை",
+                    "விகிதம்", "விலை", "फैट", "मात्रा", "दर", "राशि", "कुल",
                 )
             )
             if looks_like_header:
@@ -168,6 +170,12 @@ def parse_html_table(table_index: int, html: str) -> ParsedTable:
                     v_clean = v_cell.strip()
                     if h_clean and v_clean:
                         kv.setdefault(h_clean, v_clean)
+
+                # Also extract trailing summary key/value pairs (e.g. Total / Net Payable / Deduction rows)
+                for extra_row in rows[2:]:
+                    non_empty = [c.strip() for c in extra_row if c.strip()]
+                    if len(non_empty) == 2:
+                        kv.setdefault(non_empty[0], non_empty[1])
 
     # 2. Pair 2-column (or 4-column key/value) non-header rows
     if not is_header_table:

@@ -27,6 +27,7 @@ export interface OcrBillExtraction {
   farmerName: ExtractedField<string>;
   farmerCode: ExtractedField<string>;
   societyName: ExtractedField<string>;
+  societyId?: ExtractedField<string>;
   billNumber: ExtractedField<string>;
   collectionDate: ExtractedField<string>;
   shift: ExtractedField<MilkShift>;
@@ -37,6 +38,8 @@ export interface OcrBillExtraction {
   proteinPercent: ExtractedField<number>;
   waterStatus?: ExtractedField<string>;
   ratePerLiter: ExtractedField<number>;
+  grossAmount?: ExtractedField<number>;
+  deductionsAmount?: ExtractedField<number>;
   totalAmount: ExtractedField<number>;
   rawText: string;
   recognizedLineCount: number;
@@ -49,6 +52,7 @@ export interface OcrBillExtraction {
   preprocessingApplied?: string[];
   engineUsed?: 'paddleocr-pp-structurev3' | 'on-device';
   processingTimeMs?: number;
+  extraIdentifiers?: Record<string, string>;
   extraQualityMetrics?: Record<string, string>;
 }
 
@@ -56,6 +60,7 @@ export type OcrFieldKey =
   | 'farmerName'
   | 'farmerCode'
   | 'societyName'
+  | 'societyId'
   | 'billNumber'
   | 'collectionDate'
   | 'shift'
@@ -66,6 +71,8 @@ export type OcrFieldKey =
   | 'proteinPercent'
   | 'waterStatus'
   | 'ratePerLiter'
+  | 'grossAmount'
+  | 'deductionsAmount'
   | 'totalAmount';
 
 export type OcrConfidenceMap = Partial<Record<OcrFieldKey, FieldConfidence>>;

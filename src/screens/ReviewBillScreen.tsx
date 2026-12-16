@@ -85,6 +85,7 @@ function buildConfidenceMap(draft: PendingScanDraft | null): OcrConfidenceMap {
     farmerName: ex.farmerName.confidence,
     farmerCode: ex.farmerCode.confidence,
     societyName: ex.societyName.confidence,
+    societyId: ex.societyId?.confidence,
     billNumber: ex.billNumber.confidence,
     collectionDate: ex.collectionDate.confidence,
     shift: ex.shift.confidence,
@@ -95,6 +96,8 @@ function buildConfidenceMap(draft: PendingScanDraft | null): OcrConfidenceMap {
     proteinPercent: ex.proteinPercent.confidence,
     waterStatus: ex.waterStatus?.confidence,
     ratePerLiter: ex.ratePerLiter.confidence,
+    grossAmount: ex.grossAmount?.confidence,
+    deductionsAmount: ex.deductionsAmount?.confidence,
     totalAmount: ex.totalAmount.confidence,
   };
 }
@@ -120,6 +123,7 @@ function buildTierMap(draft: PendingScanDraft | null): OcrTierMap {
     farmerName: pickTier(ex.farmerName),
     farmerCode: pickTier(ex.farmerCode),
     societyName: pickTier(ex.societyName),
+    societyId: pickTier(ex.societyId),
     billNumber: pickTier(ex.billNumber),
     collectionDate: pickTier(ex.collectionDate),
     shift: pickTier(ex.shift),
@@ -130,6 +134,8 @@ function buildTierMap(draft: PendingScanDraft | null): OcrTierMap {
     proteinPercent: pickTier(ex.proteinPercent),
     waterStatus: pickTier(ex.waterStatus),
     ratePerLiter: pickTier(ex.ratePerLiter),
+    grossAmount: pickTier(ex.grossAmount),
+    deductionsAmount: pickTier(ex.deductionsAmount),
     totalAmount: pickTier(ex.totalAmount),
   };
 }
@@ -141,6 +147,8 @@ interface SummaryFieldRowProps {
   tier?: ConfidenceTier;
   optionalField?: boolean;
   highlightValue?: boolean;
+  highlightedRow?: boolean;
+  profileTag?: boolean;
   onPress?: () => void;
 }
 
@@ -151,6 +159,8 @@ function SummaryFieldRow({
   tier,
   optionalField = false,
   highlightValue = false,
+  highlightedRow = false,
+  profileTag = false,
   onPress,
 }: SummaryFieldRowProps) {
   const { t } = useLanguage();
@@ -162,12 +172,15 @@ function SummaryFieldRow({
       disabled={!onPress}
       style={({ pressed }) => [
         styles.summaryRow,
+        highlightedRow && styles.totalSummaryHighlightRow,
         badge || tier === 'low' || tier === 'medium'
           ? styles.summaryRowAttention
           : null,
         pressed && onPress && styles.summaryRowPressed,
       ]}>
-      <Text style={styles.summaryLabel}>{label}</Text>
+      <Text style={[styles.summaryLabel, highlightedRow && styles.totalSummaryHighlightLabel]}>
+        {label}
+      </Text>
       <Text style={styles.summaryColon}>:</Text>
       <View style={styles.summaryValueWrap}>
         <Text
@@ -183,7 +196,11 @@ function SummaryFieldRow({
               : t.review.notFoundTapEdit
             : value}
         </Text>
-        {tier === 'low' ? (
+        {profileTag ? (
+          <View style={styles.profileTagPill}>
+            <Text style={styles.profileTagText}>{t.review.fromProfile}</Text>
+          </View>
+        ) : tier === 'low' ? (
           <View style={[styles.rowWarningPill, styles.rowLowPill]}>
             <Text style={[styles.rowWarningText, styles.rowLowText]}>{t.review.lowOcr}</Text>
           </View>
@@ -280,13 +297,22 @@ function ReviewBillForm({
         ? (extraction.societyName.value ?? '')
         : profile.societyName
   );
+  const defaultProfileFarmerName =
+    profile.farmerName.trim() || user?.fullName?.trim() || '';
+  const farmerNameFromBill = extraction?.farmerName.value?.trim() || null;
+
   const [farmerName, setFarmerName] = useState(
     existingRecord
       ? existingRecord.farmerName
       : extraction
-        ? (extraction.farmerName.value ?? '')
-        : profile.farmerName
+        ? (farmerNameFromBill ?? defaultProfileFarmerName)
+        : defaultProfileFarmerName
   );
+  const isFarmerNameFromProfile =
+    isOcrMode &&
+    !farmerNameFromBill &&
+    Boolean(farmerName.trim()) &&
+    !manuallyEditedFields.has('farmerName');
   const [farmerCode, setFarmerCode] = useState(
     existingRecord
       ? existingRecord.farmerCode
@@ -400,6 +426,19 @@ function ReviewBillForm({
     : signedCloudImageUrl;
   const hasAnyReceiptSource = Boolean(attachedImageUri || remoteReceiptPath);
 
+  const OPTIONAL_OCR_KEYS = new Set<OcrFieldKey>([
+    'farmerName',
+    'farmerCode',
+    'societyName',
+    'societyId',
+    'billNumber',
+    'ratePerLiter',
+    'grossAmount',
+    'deductionsAmount',
+    'proteinPercent',
+    'waterStatus',
+  ]);
+
   const getAttentionBadge = (
     key: OcrFieldKey,
     currentVal: string
@@ -409,8 +448,12 @@ function ReviewBillForm({
     if (manuallyEditedFields.has(key) && currentVal.trim()) {
       return undefined;
     }
+    // Farmer name omitted from the bill defaults from profile and is never mandatory.
+    if (key === 'farmerName' && !farmerNameFromBill) {
+      return undefined;
+    }
     const conf: FieldConfidence | undefined = confidenceMap[key];
-    if (!currentVal.trim() && (conf === 'missing' || !conf)) {
+    if (!OPTIONAL_OCR_KEYS.has(key) && !currentVal.trim() && (conf === 'missing' || !conf)) {
       return 'missing';
     }
     if (conf === 'uncertain') {
@@ -427,6 +470,9 @@ function ReviewBillForm({
     if (manuallyEditedFields.has(key) && currentVal.trim()) {
       return 'high';
     }
+    if (key === 'farmerName' && !farmerNameFromBill) {
+      return undefined;
+    }
     return tierMap[key];
   };
 
@@ -434,8 +480,8 @@ function ReviewBillForm({
     isOcrMode &&
     (Boolean(scanDraft?.ocrError) ||
       Boolean(extraction?.warnings.length) ||
-      Boolean(getAttentionBadge('farmerCode', farmerCode)) ||
-      Boolean(getAttentionBadge('farmerName', farmerName)) ||
+      (confidenceMap.farmerCode === 'uncertain' && !manuallyEditedFields.has('farmerCode')) ||
+      (confidenceMap.ratePerLiter === 'uncertain' && !manuallyEditedFields.has('ratePerLiter')) ||
       Boolean(getAttentionBadge('collectionDate', collectionDate)) ||
       Boolean(getAttentionBadge('quantityLiters', quantityLiters)) ||
       Boolean(getAttentionBadge('fatPercent', fatPercent)) ||
@@ -660,6 +706,12 @@ function ReviewBillForm({
     if (warning.startsWith('Extracted Total Amount differs noticeably')) {
       return t.review.warnings.totalMismatch;
     }
+    if (warning.startsWith('Total Amount is not higher than Rate per Litre')) {
+      return t.review.warnings.rateAmountConfusion;
+    }
+    if (warning.startsWith('Total Payable differs from Gross Amount minus Deductions')) {
+      return t.review.warnings.netPayableMismatch;
+    }
     if (warning.startsWith('This photo appears to be a retail')) {
       return t.review.warnings.nonDairy;
     }
@@ -780,6 +832,7 @@ function ReviewBillForm({
                 label={t.review.farmerName}
                 value={farmerName}
                 optionalField
+                profileTag={isFarmerNameFromProfile}
                 tier={getFieldTier('farmerName', farmerName)}
                 badge={getAttentionBadge('farmerName', farmerName)}
                 onPress={() => setIsEditing(true)}
@@ -792,6 +845,16 @@ function ReviewBillForm({
                 badge={getAttentionBadge('societyName', societyName)}
                 onPress={() => setIsEditing(true)}
               />
+              {extraction?.societyId?.value &&
+              extraction.societyId.value !== billNumber.trim() ? (
+                <SummaryFieldRow
+                  label={t.review.societyId}
+                  value={extraction.societyId.value}
+                  optionalField
+                  tier={getFieldTier('societyId', extraction.societyId.value)}
+                  onPress={() => setIsEditing(true)}
+                />
+              ) : null}
               <SummaryFieldRow
                 label={t.review.billDate}
                 value={
@@ -897,6 +960,36 @@ function ReviewBillForm({
                 }
                 onPress={() => setIsEditing(true)}
               />
+              {extraction?.grossAmount?.value !== null &&
+              extraction?.grossAmount?.value !== undefined &&
+              extraction.grossAmount.value > 0 ? (
+                <SummaryFieldRow
+                  label={t.review.grossAmount}
+                  value={formatCurrency(
+                    extraction.grossAmount.value,
+                    profile.currencySymbol
+                  )}
+                  optionalField
+                  tier={getFieldTier('grossAmount', String(extraction.grossAmount.value))}
+                  onPress={() => setIsEditing(true)}
+                />
+              ) : null}
+              {extraction?.deductionsAmount?.value !== null &&
+              extraction?.deductionsAmount?.value !== undefined ? (
+                <SummaryFieldRow
+                  label={t.review.deductions}
+                  value={formatCurrency(
+                    extraction.deductionsAmount.value,
+                    profile.currencySymbol
+                  )}
+                  optionalField
+                  tier={getFieldTier(
+                    'deductionsAmount',
+                    String(extraction.deductionsAmount.value)
+                  )}
+                  onPress={() => setIsEditing(true)}
+                />
+              ) : null}
               <SummaryFieldRow
                 label={t.review.amount}
                 value={
@@ -905,6 +998,7 @@ function ReviewBillForm({
                     : ''
                 }
                 highlightValue
+                highlightedRow
                 tier={getFieldTier('totalAmount', totalAmount)}
                 badge={getAttentionBadge('totalAmount', totalAmount)}
                 onPress={() => setIsEditing(true)}
@@ -1626,9 +1720,35 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   summaryValueBold: {
-    fontSize: 17,
+    fontSize: 18,
     fontWeight: '800',
     color: Palette.primaryDark,
+  },
+  totalSummaryHighlightRow: {
+    backgroundColor: Palette.primaryTint,
+    borderWidth: 1,
+    borderColor: Palette.primaryTintBorder,
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 10,
+    marginTop: 4,
+  },
+  totalSummaryHighlightLabel: {
+    color: Palette.primaryDark,
+    fontWeight: '700',
+  },
+  profileTagPill: {
+    backgroundColor: Palette.primaryTint,
+    borderWidth: 1,
+    borderColor: Palette.primaryTintBorder,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: Radii.pill,
+  },
+  profileTagText: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    color: Palette.primary,
   },
   summaryValueEmpty: {
     color: Palette.warning,

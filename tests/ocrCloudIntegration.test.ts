@@ -48,6 +48,14 @@ const sampleApiResponse: PaddleStructureApiResponse = {
       validation_status: 'valid',
       needs_review: false,
     },
+    society_id: {
+      value: 'DCS-402',
+      confidence: 0.91,
+      confidence_tier: 'high',
+      raw_text: 'DCS ID: DCS-402',
+      validation_status: 'valid',
+      needs_review: false,
+    },
     bill_number: {
       value: null,
       confidence: 0,
@@ -128,6 +136,22 @@ const sampleApiResponse: PaddleStructureApiResponse = {
       validation_status: 'valid',
       needs_review: false,
     },
+    gross_amount: {
+      value: 228.26,
+      confidence: 0.92,
+      confidence_tier: 'high',
+      raw_text: 'GROSS AMOUNT : 228.26',
+      validation_status: 'valid',
+      needs_review: false,
+    },
+    deductions_amount: {
+      value: 10.0,
+      confidence: 0.9,
+      confidence_tier: 'high',
+      raw_text: 'DEDUCTIONS : 10.00',
+      validation_status: 'valid',
+      needs_review: false,
+    },
     total_amount: {
       value: 218.26,
       confidence: 0.65,
@@ -162,6 +186,9 @@ assertEqual(mapped.snfPercent.value, 8.4, 'SNF %');
 assertEqual(mapped.proteinPercent.value, 3.1, 'Protein %');
 assertEqual(mapped.waterStatus?.value, '5.9', 'Water %');
 assertEqual(mapped.ratePerLiter.value, 43.74, 'Rate per litre');
+assertEqual(mapped.societyId?.value, 'DCS-402', 'Society ID mapped');
+assertEqual(mapped.grossAmount?.value, 228.26, 'Gross amount mapped');
+assertEqual(mapped.deductionsAmount?.value, 10.0, 'Deductions amount mapped');
 assertEqual(mapped.totalAmount.value, 218.26, 'Total amount');
 assertEqual(mapped.totalAmount.confidence, 'uncertain', 'Medium confidence maps uncertain');
 assertEqual(mapped.totalAmount.confidenceTier, 'medium', 'Medium tier preserved');

@@ -49,6 +49,7 @@ class MilkBillFieldsPayload(BaseModel):
     farmer_name: ExtractedFieldResult = Field(default_factory=ExtractedFieldResult)
     farmer_id: ExtractedFieldResult = Field(default_factory=ExtractedFieldResult)
     society_name: ExtractedFieldResult = Field(default_factory=ExtractedFieldResult)
+    society_id: ExtractedFieldResult = Field(default_factory=ExtractedFieldResult)
     bill_number: ExtractedFieldResult = Field(default_factory=ExtractedFieldResult)
     date: ExtractedFieldResult = Field(default_factory=ExtractedFieldResult)
     session: ExtractedFieldResult = Field(default_factory=ExtractedFieldResult)
@@ -59,7 +60,10 @@ class MilkBillFieldsPayload(BaseModel):
     protein_percentage: ExtractedFieldResult = Field(default_factory=ExtractedFieldResult)
     water_percentage: ExtractedFieldResult = Field(default_factory=ExtractedFieldResult)
     rate_per_litre: ExtractedFieldResult = Field(default_factory=ExtractedFieldResult)
+    gross_amount: ExtractedFieldResult = Field(default_factory=ExtractedFieldResult)
+    deductions_amount: ExtractedFieldResult = Field(default_factory=ExtractedFieldResult)
     total_amount: ExtractedFieldResult = Field(default_factory=ExtractedFieldResult)
+    extra_identifiers: dict[str, str] = Field(default_factory=dict)
     extra_quality_metrics: dict[str, str] = Field(default_factory=dict)
 
 

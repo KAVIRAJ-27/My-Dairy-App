@@ -36,6 +36,7 @@ export interface PaddleStructureApiResponse {
     farmer_name: PaddleStructureFieldPayload;
     farmer_id: PaddleStructureFieldPayload;
     society_name: PaddleStructureFieldPayload;
+    society_id?: PaddleStructureFieldPayload;
     bill_number: PaddleStructureFieldPayload;
     date: PaddleStructureFieldPayload;
     session: PaddleStructureFieldPayload;
@@ -46,7 +47,10 @@ export interface PaddleStructureApiResponse {
     protein_percentage: PaddleStructureFieldPayload;
     water_percentage: PaddleStructureFieldPayload;
     rate_per_litre: PaddleStructureFieldPayload;
+    gross_amount?: PaddleStructureFieldPayload;
+    deductions_amount?: PaddleStructureFieldPayload;
     total_amount: PaddleStructureFieldPayload;
+    extra_identifiers?: Record<string, string>;
     extra_quality_metrics?: Record<string, string>;
   };
   raw_text: string;
@@ -193,6 +197,10 @@ export function mapPaddleStructureResponseToExtraction(
       mapApiField(f.society_name, parseStringValue),
       parserFallback?.societyName
     ),
+    societyId: pickWithFallback(
+      mapApiField(f.society_id, parseStringValue),
+      parserFallback?.societyId
+    ),
     billNumber: pickWithFallback(
       mapApiField(f.bill_number, parseStringValue),
       parserFallback?.billNumber
@@ -233,6 +241,14 @@ export function mapPaddleStructureResponseToExtraction(
       mapApiField(f.rate_per_litre, parseNumberValue),
       parserFallback?.ratePerLiter
     ),
+    grossAmount: pickWithFallback(
+      mapApiField(f.gross_amount, parseNumberValue),
+      parserFallback?.grossAmount
+    ),
+    deductionsAmount: pickWithFallback(
+      mapApiField(f.deductions_amount, parseNumberValue),
+      parserFallback?.deductionsAmount
+    ),
     totalAmount: pickWithFallback(
       mapApiField(f.total_amount, parseNumberValue),
       parserFallback?.totalAmount
@@ -250,6 +266,10 @@ export function mapPaddleStructureResponseToExtraction(
     ),
     engineUsed: 'paddleocr-pp-structurev3',
     processingTimeMs: api.processing_time_ms,
+    extraIdentifiers:
+      api.fields.extra_identifiers && Object.keys(api.fields.extra_identifiers).length > 0
+        ? api.fields.extra_identifiers
+        : parserFallback?.extraIdentifiers,
     extraQualityMetrics: api.fields.extra_quality_metrics,
   };
 }
