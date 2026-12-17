@@ -4,6 +4,7 @@ import { StatusBar } from 'expo-status-bar';
 import React, { useEffect } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { WebMobileShell } from '@/components/WebMobileShell';
 import { Palette } from '@/constants/theme';
 import { AuthProvider } from '@/context/AuthContext';
 import { DairyProvider } from '@/context/DairyContext';
@@ -42,7 +43,9 @@ export default function RootLayout() {
       <LanguageProvider>
         <DairyProvider>
           <AuthProvider>
-            <RootNavigator />
+            <WebMobileShell>
+              <RootNavigator />
+            </WebMobileShell>
           </AuthProvider>
         </DairyProvider>
       </LanguageProvider>

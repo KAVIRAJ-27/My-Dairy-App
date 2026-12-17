@@ -1155,9 +1155,12 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: 'rgba(15, 23, 42, 0.45)',
     justifyContent: 'center',
+    alignItems: 'center',
     padding: Spacing.xl,
   },
   infoModalCard: {
+    width: '100%',
+    maxWidth: 380,
     backgroundColor: Palette.white,
     borderRadius: 20,
     padding: Spacing.xl,
