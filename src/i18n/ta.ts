@@ -75,6 +75,13 @@ export const ta: TranslationDictionary = {
     missingSupabaseConfig:
       'Google உள்நுழைவை இயக்க Supabase சூழல் மாறிகளை அமைக்கவும்.',
   },
+  languageOnboarding: {
+    title: 'உங்கள் மொழியைத் தேர்ந்தெடுக்கவும்',
+    subtitle: 'My Dairy செயலிக்கான உங்கள் விருப்ப மொழியைத் தேர்ந்தெடுக்கவும். அமைப்புகளில் எப்போது வேண்டுமானாலும் மாற்றலாம்.',
+    selectPrompt: 'தொடர ஒரு மொழியைத் தேர்ந்தெடுக்கவும்.',
+    continueBtn: 'தொடரவும்',
+    savingBtn: 'சேமிக்கிறது...',
+  },
   auth: {
     completingSignIn: 'Google உள்நுழைவு முடிக்கப்படுகிறது...',
     signInFailedTitle: 'Google உள்நுழைவு தோல்வி',

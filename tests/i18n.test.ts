@@ -9,6 +9,7 @@ import {
   getLocalizedShift,
   getTranslations,
   isSupportedLanguage,
+  resolveStoredLanguageState,
 } from '../src/i18n/index.ts';
 import { ta } from '../src/i18n/ta.ts';
 import {
@@ -128,5 +129,35 @@ assertEqual(
   'नमस्ते, Kavi!',
   'Hindi formatted greeting'
 );
+
+// 5. First-launch onboarding gate & persisted language preference resolution
+const freshInstall = resolveStoredLanguageState(null);
+assertEqual(freshInstall.hasSelectedLanguage, false, 'Fresh install requires language selection');
+assertEqual(freshInstall.language, 'en', 'Fresh install fallback preview uses English');
+
+for (const lang of ['en', 'ta', 'hi'] as const) {
+  const reopened = resolveStoredLanguageState(lang);
+  assertEqual(reopened.hasSelectedLanguage, true, `Saved ${lang} skips onboarding on relaunch`);
+  assertEqual(reopened.language, lang, `Saved ${lang} restores exact language`);
+
+  const welcomeDict = getTranslations(reopened.language).welcome;
+  assert(welcomeDict.continueWithGoogle.trim().length > 0, `${lang} welcome Google CTA present`);
+  assert(welcomeDict.continueOffline.trim().length > 0, `${lang} welcome Offline CTA present`);
+}
+
+// Simulating cleared or corrupted stored preference re-prompts language selection
+assertEqual(
+  resolveStoredLanguageState('invalid-code').hasSelectedLanguage,
+  false,
+  'Invalid/cleared preference re-enables first-launch selector'
+);
+
+// Verify native scripts appear in onboarding + welcome labels match Settings changes
+assertEqual(TRANSLATIONS.ta.languageOnboarding.continueBtn, 'தொடரவும்', 'Tamil Continue button');
+assertEqual(TRANSLATIONS.ta.welcome.continueWithGoogle, 'Google மூலம் தொடரவும்', 'Tamil Welcome Google button');
+assertEqual(TRANSLATIONS.ta.welcome.continueOffline, 'ஆஃப்லைனில் பயன்படுத்தவும்', 'Tamil Welcome Offline button');
+assertEqual(TRANSLATIONS.hi.languageOnboarding.continueBtn, 'आगे बढ़ें', 'Hindi Continue button');
+assertEqual(TRANSLATIONS.hi.welcome.continueWithGoogle, 'Google से जारी रखें', 'Hindi Welcome Google button');
+assertEqual(TRANSLATIONS.hi.welcome.continueOffline, 'ऑफ़लाइन उपयोग करें', 'Hindi Welcome Offline button');
 
 console.log(`ALL_I18N_TESTS_PASSED (keys per language=${enEntries.length})`);

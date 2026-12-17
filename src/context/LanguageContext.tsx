@@ -18,7 +18,8 @@ import {
   type TranslationDictionary,
 } from '@/i18n';
 import {
-  loadLanguagePreference,
+  clearLanguagePreference,
+  loadStoredLanguagePreference,
   saveLanguagePreference,
 } from '@/services/languageStorage';
 
@@ -27,23 +28,32 @@ interface LanguageContextValue {
   languageOption: LanguageOption;
   supportedLanguages: readonly LanguageOption[];
   isLanguageLoaded: boolean;
+  hasSelectedLanguage: boolean;
   t: TranslationDictionary;
   format: (template: string, vars?: Record<string, string | number>) => string;
   setLanguage: (nextLanguage: AppLanguage) => Promise<void>;
+  resetLanguageSelection: () => Promise<void>;
 }
 
 const LanguageContext = createContext<LanguageContextValue | null>(null);
 
 export function LanguageProvider({ children }: { children: React.ReactNode }) {
   const [language, setLanguageState] = useState<AppLanguage>(DEFAULT_APP_LANGUAGE);
+  const [hasSelectedLanguage, setHasSelectedLanguage] = useState(false);
   const [isLanguageLoaded, setIsLanguageLoaded] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
-    void loadLanguagePreference()
-      .then((loaded) => {
+    void loadStoredLanguagePreference()
+      .then((stored) => {
         if (!cancelled) {
-          setLanguageState(loaded);
+          if (stored !== null) {
+            setLanguageState(stored);
+            setHasSelectedLanguage(true);
+          } else {
+            setLanguageState(DEFAULT_APP_LANGUAGE);
+            setHasSelectedLanguage(false);
+          }
         }
       })
       .finally(() => {
@@ -59,7 +69,14 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
 
   const setLanguage = useCallback(async (nextLanguage: AppLanguage) => {
     setLanguageState(nextLanguage);
+    setHasSelectedLanguage(true);
     await saveLanguagePreference(nextLanguage);
+  }, []);
+
+  const resetLanguageSelection = useCallback(async () => {
+    setHasSelectedLanguage(false);
+    setLanguageState(DEFAULT_APP_LANGUAGE);
+    await clearLanguagePreference();
   }, []);
 
   const t = useMemo(() => getTranslations(language), [language]);
@@ -71,11 +88,21 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
       languageOption,
       supportedLanguages: SUPPORTED_LANGUAGES,
       isLanguageLoaded,
+      hasSelectedLanguage,
       t,
       format: formatMessage,
       setLanguage,
+      resetLanguageSelection,
     }),
-    [language, languageOption, isLanguageLoaded, t, setLanguage]
+    [
+      language,
+      languageOption,
+      isLanguageLoaded,
+      hasSelectedLanguage,
+      t,
+      setLanguage,
+      resetLanguageSelection,
+    ]
   );
 
   return (

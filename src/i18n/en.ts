@@ -75,6 +75,13 @@ export const en = {
     missingSupabaseConfig:
       'Configure Supabase environment variables to enable Google Sign-In.',
   },
+  languageOnboarding: {
+    title: 'Choose Your Language',
+    subtitle: 'Select your preferred language for My Dairy. You can change it anytime in Settings.',
+    selectPrompt: 'Please select a language to continue.',
+    continueBtn: 'Continue',
+    savingBtn: 'Applying...',
+  },
   auth: {
     completingSignIn: 'Completing Google sign-in...',
     signInFailedTitle: 'Google Sign-In Failed',

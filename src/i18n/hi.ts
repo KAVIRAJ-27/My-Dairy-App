@@ -75,6 +75,13 @@ export const hi: TranslationDictionary = {
     missingSupabaseConfig:
       'Google साइन-इन सक्षम करने के लिए Supabase पर्यावरण चर सेट करें।',
   },
+  languageOnboarding: {
+    title: 'अपनी भाषा चुनें',
+    subtitle: 'My Dairy के लिए अपनी पसंदीदा भाषा चुनें। आप इसे बाद में सेटिंग्स से कभी भी बदल सकते हैं।',
+    selectPrompt: 'आगे बढ़ने के लिए कृपया एक भाषा चुनें।',
+    continueBtn: 'आगे बढ़ें',
+    savingBtn: 'लागू हो रहा है...',
+  },
   auth: {
     completingSignIn: 'Google साइन-इन पूरा हो रहा है...',
     signInFailedTitle: 'Google साइन-इन विफल',

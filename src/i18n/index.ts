@@ -23,6 +23,29 @@ export function getTranslations(language: AppLanguage): TranslationDictionary {
   return TRANSLATIONS[language] ?? TRANSLATIONS[DEFAULT_APP_LANGUAGE];
 }
 
+export interface ResolvedLanguageState {
+  language: AppLanguage;
+  hasSelectedLanguage: boolean;
+}
+
+/**
+ * Resolves startup language state from a persisted raw preference value.
+ * Returns `hasSelectedLanguage: false` on fresh install or cleared storage so
+ * first-launch language onboarding is shown before login.
+ */
+export function resolveStoredLanguageState(raw: unknown): ResolvedLanguageState {
+  if (isSupportedLanguage(raw)) {
+    return {
+      language: raw,
+      hasSelectedLanguage: true,
+    };
+  }
+  return {
+    language: DEFAULT_APP_LANGUAGE,
+    hasSelectedLanguage: false,
+  };
+}
+
 export function getLanguageOption(language: AppLanguage): LanguageOption {
   return (
     SUPPORTED_LANGUAGES.find((opt) => opt.code === language) ??
