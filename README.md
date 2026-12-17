@@ -4,6 +4,11 @@
 
 > **Important design principle:** My Dairy strictly digitizes values printed on the milk society's bill—it never independently fabricates or overrides society rates, missing quality measurements, or payable totals.
 
+## Live Demo
+
+- **Web App (GitHub Pages):** https://kaviraj-27.github.io/My-Dairy-App/
+  > Browser mode previews the full multilingual UI, language onboarding, Google Sign-In, Analytics, History, CSV export, and manual/cloud bill workflows. Native hardware camera capture, image cropping, on-device ML Kit OCR, and native SQLite storage require installing the Android APK.
+
 ---
 
 ## Features
