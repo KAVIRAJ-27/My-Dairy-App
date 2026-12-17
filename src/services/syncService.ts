@@ -15,6 +15,11 @@ import {
   updateRecordSyncState,
 } from '@/services/database';
 import {
+  cleanupCompressedTempImage,
+  compressBillImageForUpload,
+  type BillImageCompressionResult,
+} from '@/services/imageCompressor';
+import {
   doesLocalBillImageExist,
   validateSupportedBillImage,
 } from '@/services/imageStorage';
@@ -147,57 +152,84 @@ async function ensureReceiptImageUploaded(
   }
 
   // Always enforce <user_uuid>/<year>/<month>/<filename> for private bucket RLS.
-  const targetPath =
+  const hasExistingCanonicalPath = Boolean(
     record.receiptImagePath &&
-    record.receiptImagePath.startsWith(`${authenticatedUserId}/`)
-      ? record.receiptImagePath
-      : buildCanonicalReceiptPath({
-          userId: authenticatedUserId,
-          collectionDate: record.collectionDate,
-          cloudId: cloudUuid,
-          billNumber: record.billNumber,
-          extension: check.extension,
-        });
+      record.receiptImagePath.startsWith(`${authenticatedUserId}/`)
+  );
 
-  const lastSlash = targetPath.lastIndexOf('/');
-  const folderPath = targetPath.slice(0, lastSlash);
-  const fileName = targetPath.slice(lastSlash + 1);
+  let compressed: BillImageCompressionResult | null = null;
+  try {
+    // Fast duplicate check when canonical path already exists (e.g. partial sync retry).
+    if (hasExistingCanonicalPath && record.receiptImagePath) {
+      const existingPath = record.receiptImagePath;
+      const lastSlash = existingPath.lastIndexOf('/');
+      const folderPath = existingPath.slice(0, lastSlash);
+      const fileName = existingPath.slice(lastSlash + 1);
+      const { data: existingFiles } = await supabase.storage
+        .from(MILK_BILLS_BUCKET)
+        .list(folderPath, { search: fileName, limit: 10 });
+      if (existingFiles?.some((f) => f.name === fileName)) {
+        return existingPath;
+      }
+    }
 
-  // Prevent duplicate image uploads on retry if the object is already in storage.
-  const { data: existingFiles } = await supabase.storage
-    .from(MILK_BILLS_BUCKET)
-    .list(folderPath, { search: fileName, limit: 10 });
+    // Compress into a temporary upload copy (<= 500 KB target when readable) while
+    // preserving the original higher-quality local image intact for OCR and review.
+    compressed = await compressBillImageForUpload(record.localImageUri);
 
-  const alreadyUploaded = existingFiles?.some((f) => f.name === fileName) ?? false;
-  if (alreadyUploaded) {
-    return targetPath;
-  }
+    const targetPath =
+      hasExistingCanonicalPath && record.receiptImagePath
+        ? record.receiptImagePath
+        : buildCanonicalReceiptPath({
+            userId: authenticatedUserId,
+            collectionDate: record.collectionDate,
+            cloudId: cloudUuid,
+            billNumber: record.billNumber,
+            extension: compressed.extension,
+          });
 
-  const bytes = await readImageArrayBuffer(record.localImageUri);
-  const contentType = getContentTypeForExtension(check.extension);
+    const lastSlash = targetPath.lastIndexOf('/');
+    const folderPath = targetPath.slice(0, lastSlash);
+    const fileName = targetPath.slice(lastSlash + 1);
 
-  const { error: uploadError } = await supabase.storage
-    .from(MILK_BILLS_BUCKET)
-    .upload(targetPath, bytes, {
-      contentType,
-      upsert: false,
-    });
+    // Prevent duplicate image uploads on retry if the object is already in storage.
+    const { data: existingFiles } = await supabase.storage
+      .from(MILK_BILLS_BUCKET)
+      .list(folderPath, { search: fileName, limit: 10 });
 
-  if (uploadError) {
-    const msg = uploadError.message.toLowerCase();
-    const statusCode =
-      'statusCode' in uploadError ? String(uploadError.statusCode) : '';
-    if (
-      statusCode === '409' ||
-      msg.includes('already exists') ||
-      msg.includes('duplicate')
-    ) {
+    const alreadyUploaded = existingFiles?.some((f) => f.name === fileName) ?? false;
+    if (alreadyUploaded) {
       return targetPath;
     }
-    throw new Error(`Bill photo upload failed: ${uploadError.message}`);
-  }
 
-  return targetPath;
+    const bytes = await readImageArrayBuffer(compressed.uri);
+    const contentType = compressed.contentType || getContentTypeForExtension(compressed.extension);
+
+    const { error: uploadError } = await supabase.storage
+      .from(MILK_BILLS_BUCKET)
+      .upload(targetPath, bytes, {
+        contentType,
+        upsert: false,
+      });
+
+    if (uploadError) {
+      const msg = uploadError.message.toLowerCase();
+      const statusCode =
+        'statusCode' in uploadError ? String(uploadError.statusCode) : '';
+      if (
+        statusCode === '409' ||
+        msg.includes('already exists') ||
+        msg.includes('duplicate')
+      ) {
+        return targetPath;
+      }
+      throw new Error(`Bill photo upload failed: ${uploadError.message}`);
+    }
+
+    return targetPath;
+  } finally {
+    await cleanupCompressedTempImage(compressed);
+  }
 }
 
 async function findRemoteDuplicateRow(
