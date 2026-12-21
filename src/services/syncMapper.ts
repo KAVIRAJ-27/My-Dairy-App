@@ -1,3 +1,4 @@
+import { isValidUserReceiptPath } from '@/services/conflictResolver';
 import type { MilkBillInput, MilkBillRecord, MilkShift, MilkType } from '@/types/dairy';
 import type { Database, MilkSessionDB, MilkTypeDB } from '@/types/database';
 
@@ -68,6 +69,14 @@ export function mapRecordToSupabaseInsert(
       'Security check failed: record belongs to a different farmer account.'
     );
   }
+  if (
+    receiptImagePath !== null &&
+    !isValidUserReceiptPath(receiptImagePath, authenticatedUserId)
+  ) {
+    throw new Error(
+      'Security check failed: receipt image path does not match authenticated farmer.'
+    );
+  }
 
   const cloudUuid = record.cloudId ?? record.id;
 
@@ -129,11 +138,13 @@ export function mapSupabaseRowToLocalInput(
     ocrRawText: existingLocal?.ocrRawText ?? null,
     syncStatus: 'synced',
     syncError: null,
-    lastSyncedAt: new Date().toISOString(),
+    lastSyncedAt: row.updated_at,
     entrySource:
       existingLocal?.entrySource ??
       (row.receipt_image_path ? 'ocr_scan' : 'manual_draft'),
     isDemo: false,
     notes: row.notes ?? '',
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
   };
 }

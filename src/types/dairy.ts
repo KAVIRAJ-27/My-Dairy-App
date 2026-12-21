@@ -70,6 +70,8 @@ export interface MilkBillInput {
   entrySource?: EntrySource;
   isDemo?: boolean;
   notes?: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface PendingDeletionRecord {

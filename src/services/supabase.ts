@@ -27,6 +27,23 @@ export interface SupabaseConfigStatus {
   missingReason: string | null;
 }
 
+function isLocalDevHost(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  if (
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host === '::1' ||
+    host === '[::1]'
+  ) {
+    return true;
+  }
+  const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (!match) return false;
+  const a = Number(match[1]);
+  const b = Number(match[2]);
+  return a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31);
+}
+
 function normalizeSupabaseOrigin(rawUrl: string): string {
   const trimmed = rawUrl.trim();
   if (!trimmed) {
@@ -34,10 +51,13 @@ function normalizeSupabaseOrigin(rawUrl: string): string {
   }
   try {
     const parsed = new URL(trimmed);
-    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-      return '';
+    if (parsed.protocol === 'https:') {
+      return parsed.origin;
     }
-    return parsed.origin;
+    if (parsed.protocol === 'http:' && isLocalDevHost(parsed.hostname)) {
+      return parsed.origin;
+    }
+    return '';
   } catch {
     return '';
   }

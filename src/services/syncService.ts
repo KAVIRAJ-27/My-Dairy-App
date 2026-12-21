@@ -3,6 +3,15 @@ import * as Network from 'expo-network';
 import { Platform } from 'react-native';
 
 import {
+  isExpiredSessionError,
+  isMatchingDuplicateBill,
+  isValidUserReceiptPath,
+  MAX_STORAGE_UPLOAD_BYTES,
+  resolvePullConflict,
+  resolvePushConflict,
+  SIGNED_URL_TTL_SECONDS,
+} from '@/services/conflictResolver';
+import {
   deleteMilkRecord,
   getAllMilkRecords,
   getMilkRecordByCloudId,
@@ -97,7 +106,10 @@ export function buildLocalizedSyncMessage(
   }
 }
 
+const CLOUD_PULL_PAGE_SIZE = 200;
+
 let activeSyncPromise: Promise<SyncRunResult> | null = null;
+let activeSyncUserId: string | null = null;
 
 export async function checkDeviceOnline(): Promise<boolean> {
   try {
@@ -152,9 +164,9 @@ async function ensureReceiptImageUploaded(
   }
 
   // Always enforce <user_uuid>/<year>/<month>/<filename> for private bucket RLS.
-  const hasExistingCanonicalPath = Boolean(
-    record.receiptImagePath &&
-      record.receiptImagePath.startsWith(`${authenticatedUserId}/`)
+  const hasExistingCanonicalPath = isValidUserReceiptPath(
+    record.receiptImagePath,
+    authenticatedUserId
   );
 
   let compressed: BillImageCompressionResult | null = null;
@@ -188,6 +200,10 @@ async function ensureReceiptImageUploaded(
             extension: compressed.extension,
           });
 
+    if (!isValidUserReceiptPath(targetPath, authenticatedUserId)) {
+      throw new Error('Security check failed: invalid receipt storage path.');
+    }
+
     const lastSlash = targetPath.lastIndexOf('/');
     const folderPath = targetPath.slice(0, lastSlash);
     const fileName = targetPath.slice(lastSlash + 1);
@@ -203,7 +219,11 @@ async function ensureReceiptImageUploaded(
     }
 
     const bytes = await readImageArrayBuffer(compressed.uri);
-    const contentType = compressed.contentType || getContentTypeForExtension(compressed.extension);
+    if (bytes.byteLength > MAX_STORAGE_UPLOAD_BYTES) {
+      throw new Error('Compressed bill photo still exceeds the 2 MB cloud upload limit.');
+    }
+    const contentType =
+      compressed.contentType || getContentTypeForExtension(compressed.extension);
 
     const { error: uploadError } = await supabase.storage
       .from(MILK_BILLS_BUCKET)
@@ -238,7 +258,6 @@ async function findRemoteDuplicateRow(
 ): Promise<SupabaseMilkRow | null> {
   if (!supabase) return null;
 
-  const cloudUuid = record.cloudId ?? record.id;
   const { data, error } = await supabase
     .from('milk_records')
     .select('*')
@@ -250,17 +269,28 @@ async function findRemoteDuplicateRow(
     return null;
   }
 
-  const normalizedBill = record.billNumber.trim().toLowerCase();
-  return (
-    data.find((row) => {
-      if (row.id === cloudUuid) return false;
-      const sameBill =
-        normalizedBill.length >= 3 &&
-        (row.bill_number ?? '').trim().toLowerCase() === normalizedBill;
-      const sameAmount = Math.abs(Number(row.amount) - record.totalAmount) < 0.01;
-      return sameBill || sameAmount;
-    }) ?? null
-  );
+  return data.find((row) => isMatchingDuplicateBill(record, row)) ?? null;
+}
+
+async function fetchRemoteRecordById(
+  cloudUuid: string,
+  authenticatedUserId: string
+): Promise<SupabaseMilkRow | null> {
+  if (!supabase || !isValidUuid(cloudUuid)) {
+    return null;
+  }
+
+  const { data, error } = await supabase
+    .from('milk_records')
+    .select('*')
+    .eq('id', cloudUuid)
+    .eq('user_id', authenticatedUserId)
+    .maybeSingle();
+
+  if (error || !data) {
+    return null;
+  }
+  return data;
 }
 
 async function upsertMilkRecordWithSchemaFallback(
@@ -396,6 +426,24 @@ export async function syncSingleRecordToSupabase(
       });
     }
 
+    // Check for concurrent remote edits before pushing an existing record.
+    const cloudUuid = record.cloudId ?? record.id;
+    if (record.lastSyncedAt && isValidUuid(cloudUuid)) {
+      const existingRemoteById = await fetchRemoteRecordById(
+        cloudUuid,
+        authenticatedUserId
+      );
+      const pushDecision = resolvePushConflict({
+        local: record,
+        remote: existingRemoteById,
+      });
+      if (pushDecision === 'pull_remote_newer' && existingRemoteById) {
+        const remoteInput = mapSupabaseRowToLocalInput(existingRemoteById, record);
+        await saveMilkRecord(remoteInput, authenticatedUserId);
+        return { ok: true };
+      }
+    }
+
     // Prevent duplicate records in cloud if this local bill has not synced before.
     if (!record.lastSyncedAt) {
       const existingRemote = await findRemoteDuplicateRow(
@@ -407,7 +455,8 @@ export async function syncSingleRecordToSupabase(
           syncStatus: 'synced',
           cloudId: existingRemote.id,
           receiptImagePath: existingRemote.receipt_image_path ?? uploadedPath,
-          lastSyncedAt: new Date().toISOString(),
+          lastSyncedAt: existingRemote.updated_at,
+          updatedAt: existingRemote.updated_at,
           syncError: null,
         });
         return { ok: true };
@@ -425,19 +474,30 @@ export async function syncSingleRecordToSupabase(
       cloudId: syncedRow.id,
       userId: syncedRow.user_id,
       receiptImagePath: syncedRow.receipt_image_path ?? uploadedPath,
-      lastSyncedAt: new Date().toISOString(),
+      lastSyncedAt: syncedRow.updated_at,
+      updatedAt: syncedRow.updated_at,
       syncError: null,
     });
 
     return { ok: true };
   } catch (err) {
-    const message =
+    const rawMessage =
       err instanceof Error ? err.message : 'Unable to sync milk record to Supabase.';
+    if (isExpiredSessionError(rawMessage)) {
+      await updateRecordSyncState(record.id, {
+        syncStatus: 'pending',
+        syncError: 'Session expired. Please sign in with Google again to resume sync.',
+      });
+      return {
+        ok: false,
+        error: 'Session expired. Please sign in with Google again to resume sync.',
+      };
+    }
     await updateRecordSyncState(record.id, {
       syncStatus: 'failed',
-      syncError: message,
+      syncError: rawMessage,
     });
-    return { ok: false, error: message };
+    return { ok: false, error: rawMessage };
   }
 }
 
@@ -478,23 +538,12 @@ async function pullFarmerRecordsFromCloud(
 ): Promise<number> {
   if (!supabase) return 0;
 
-  const { data, error } = await supabase
-    .from('milk_records')
-    .select('*')
-    .eq('user_id', authenticatedUserId)
-    .order('record_date', { ascending: false })
-    .order('created_at', { ascending: false });
+  const [localRecords, pendingDeletions] = await Promise.all([
+    getAllMilkRecords(authenticatedUserId),
+    getPendingDeletions(authenticatedUserId),
+  ]);
+  const queuedDeleteIds = new Set(pendingDeletions.map((d) => d.cloudId));
 
-  if (error) {
-    throw new Error(`Unable to fetch cloud milk records: ${error.message}`);
-  }
-
-  if (!data || data.length === 0) {
-    return 0;
-  }
-
-  let pulledCount = 0;
-  const localRecords = await getAllMilkRecords(authenticatedUserId);
   const localByCloudId = new Map<string, MilkBillRecord>();
   for (const r of localRecords) {
     if (r.cloudId) {
@@ -503,24 +552,51 @@ async function pullFarmerRecordsFromCloud(
     localByCloudId.set(r.id, r);
   }
 
-  for (const row of data) {
-    const existingLocal =
-      localByCloudId.get(row.id) ??
-      (await getMilkRecordByCloudId(row.id, authenticatedUserId));
+  let pulledCount = 0;
+  let offset = 0;
 
-    // Never overwrite un-synced local edits waiting in the offline queue.
-    if (
-      existingLocal &&
-      (existingLocal.syncStatus === 'pending' ||
-        existingLocal.syncStatus === 'syncing' ||
-        existingLocal.syncStatus === 'failed')
-    ) {
-      continue;
+  while (true) {
+    const { data, error } = await supabase
+      .from('milk_records')
+      .select('*')
+      .eq('user_id', authenticatedUserId)
+      .order('record_date', { ascending: false })
+      .order('created_at', { ascending: false })
+      .range(offset, offset + CLOUD_PULL_PAGE_SIZE - 1);
+
+    if (error) {
+      throw new Error(`Unable to fetch cloud milk records: ${error.message}`);
     }
 
-    const mappedInput = mapSupabaseRowToLocalInput(row, existingLocal);
-    await saveMilkRecord(mappedInput, authenticatedUserId);
-    pulledCount += 1;
+    if (!data || data.length === 0) {
+      break;
+    }
+
+    for (const row of data) {
+      const existingLocal =
+        localByCloudId.get(row.id) ??
+        (await getMilkRecordByCloudId(row.id, authenticatedUserId));
+
+      const decision = resolvePullConflict({
+        local: existingLocal,
+        remote: row,
+        isQueuedForDeletion: queuedDeleteIds.has(row.id),
+      });
+
+      if (decision !== 'insert_or_update_from_remote') {
+        continue;
+      }
+
+      const mappedInput = mapSupabaseRowToLocalInput(row, existingLocal);
+      const saved = await saveMilkRecord(mappedInput, authenticatedUserId);
+      localByCloudId.set(row.id, saved);
+      pulledCount += 1;
+    }
+
+    if (data.length < CLOUD_PULL_PAGE_SIZE) {
+      break;
+    }
+    offset += CLOUD_PULL_PAGE_SIZE;
   }
 
   return pulledCount;
@@ -529,15 +605,21 @@ async function pullFarmerRecordsFromCloud(
 /**
  * Runs a deduplicated full bidirectional sync for the authenticated farmer:
  * 1. Pushes queued deletions
- * 2. Uploads pending/failed records + private receipt images
- * 3. Pulls records owned by this authenticated farmer
+ * 2. Uploads pending/failed records + private receipt images (conflict-safe)
+ * 3. Pulls paginated records owned by this authenticated farmer
  */
 export async function runFullCloudSync(
   authenticatedUserId: string
 ): Promise<SyncRunResult> {
-  if (activeSyncPromise) {
-    return activeSyncPromise;
+  while (activeSyncPromise) {
+    if (activeSyncUserId === authenticatedUserId) {
+      return activeSyncPromise;
+    }
+    // Wait for the previous farmer's in-flight sync to finish before syncing a new account.
+    await activeSyncPromise.catch(() => {});
   }
+
+  activeSyncUserId = authenticatedUserId;
 
   const execute = async (): Promise<SyncRunResult> => {
     const config = getSupabaseConfigStatus();
@@ -644,13 +726,14 @@ export async function runFullCloudSync(
 
   activeSyncPromise = execute().finally(() => {
     activeSyncPromise = null;
+    activeSyncUserId = null;
   });
 
   return activeSyncPromise;
 }
 
 /**
- * Generates a short-lived signed URL for viewing a private receipt image
+ * Generates a short-lived signed URL (15 min) for viewing a private receipt image
  * stored in the `milk-bills` bucket when no local file copy exists.
  */
 export async function getSignedBillImageUrl(
@@ -661,13 +744,13 @@ export async function getSignedBillImageUrl(
     return null;
   }
 
-  if (!receiptImagePath.startsWith(`${authenticatedUserId}/`)) {
+  if (!isValidUserReceiptPath(receiptImagePath, authenticatedUserId)) {
     return null;
   }
 
   const { data, error } = await supabase.storage
     .from(MILK_BILLS_BUCKET)
-    .createSignedUrl(receiptImagePath, 3600);
+    .createSignedUrl(receiptImagePath, SIGNED_URL_TTL_SECONDS);
 
   if (error || !data?.signedUrl) {
     return null;

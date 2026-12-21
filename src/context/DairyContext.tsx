@@ -128,6 +128,9 @@ export function DairyProvider({ children }: { children: React.ReactNode }) {
     }));
 
     const result = await runFullCloudSync(userId);
+    if (activeUserIdRef.current !== userId) {
+      return result;
+    }
     await reloadLocalRecords(userId);
 
     setCloudSync({
@@ -272,8 +275,14 @@ export function DairyProvider({ children }: { children: React.ReactNode }) {
         void (async () => {
           setCloudSync((prev) => ({ ...prev, isSyncing: true, lastError: null }));
           const res = await syncSingleRecordToSupabase(saved.id, userId);
+          if (activeUserIdRef.current !== userId) {
+            return;
+          }
           await reloadLocalRecords(userId);
           const online = await checkDeviceOnline();
+          if (activeUserIdRef.current !== userId) {
+            return;
+          }
           setCloudSync({
             isSyncing: false,
             isOnline: online,
@@ -303,8 +312,14 @@ export function DairyProvider({ children }: { children: React.ReactNode }) {
 
       setCloudSync((prev) => ({ ...prev, isSyncing: true, lastError: null }));
       const res = await syncSingleRecordToSupabase(recordId, userId);
+      if (activeUserIdRef.current !== userId) {
+        return res;
+      }
       await reloadLocalRecords(userId);
       const online = await checkDeviceOnline();
+      if (activeUserIdRef.current !== userId) {
+        return res;
+      }
 
       setCloudSync({
         isSyncing: false,

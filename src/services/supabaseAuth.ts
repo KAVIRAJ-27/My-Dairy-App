@@ -449,9 +449,22 @@ export async function signOutSupabase(): Promise<{ error: string | null }> {
     return { error: null };
   }
 
-  const { error } = await supabase.auth.signOut();
-  if (error) {
-    return { error: error.message };
+  try {
+    const { error } = await supabase.auth.signOut();
+    if (error) {
+      // Offline or revoked server session: still clear local SecureStore session safely.
+      await supabase.auth.signOut({ scope: 'local' });
+    }
+    return { error: null };
+  } catch {
+    try {
+      await supabase.auth.signOut({ scope: 'local' });
+      return { error: null };
+    } catch (localErr) {
+      return {
+        error:
+          localErr instanceof Error ? localErr.message : 'Unable to clear local session.',
+      };
+    }
   }
-  return { error: null };
 }

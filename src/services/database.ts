@@ -177,13 +177,14 @@ function mapRowToProfile(row: FarmerProfileRow): FarmerProfile {
 
 function isRecordVisibleToFarmer(
   record: MilkBillRecord,
-  activeUserId: string | null
+  activeUserId: string | null,
+  hideUnownedWhenSignedIn = false
 ): boolean {
   if (record.isDemo) {
     return false;
   }
   if (record.userId === null) {
-    return true;
+    return activeUserId === null || !hideUnownedWhenSignedIn;
   }
   return activeUserId !== null && record.userId === activeUserId;
 }
@@ -291,7 +292,7 @@ async function ensureSchemaMigrations(db: SqliteDatabaseHandle): Promise<void> {
 
   // Ensure every non-demo local record has a valid UUID cloud_id for Supabase upserts.
   const rowsMissingCloudId = await db.getAllAsync<{ id: string }>(
-    'SELECT id FROM milk_records WHERE is_demo = 0 AND (cloud_id IS NULL OR cloud_id = "")'
+    "SELECT id FROM milk_records WHERE is_demo = 0 AND (cloud_id IS NULL OR cloud_id = '')"
   );
   for (const row of rowsMissingCloudId) {
     const cloudUuid = isValidUuid(row.id) ? row.id : generateUuidV4();
@@ -301,6 +302,18 @@ async function ensureSchemaMigrations(db: SqliteDatabaseHandle): Promise<void> {
       row.id
     );
   }
+
+  // Performance indexes for chronological history, cloud_id lookup, and sync queue scans.
+  await db.execAsync(`
+    CREATE INDEX IF NOT EXISTS idx_milk_records_local_user_date
+      ON milk_records (user_id, collection_date DESC, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_milk_records_local_cloud_id
+      ON milk_records (cloud_id);
+    CREATE INDEX IF NOT EXISTS idx_milk_records_local_sync_queue
+      ON milk_records (user_id, sync_status);
+    CREATE INDEX IF NOT EXISTS idx_pending_deletions_user
+      ON pending_deletions (user_id, created_at ASC);
+  `);
 }
 
 export async function initializeDatabase(): Promise<void> {
@@ -427,8 +440,9 @@ export async function getAllMilkRecords(
   activeUserId: string | null = null
 ): Promise<MilkBillRecord[]> {
   if (Platform.OS === 'web') {
+    const hideUnowned = activeUserId !== null && webUnownedRequiresExplicitClaim;
     return webRecordsMemory
-      .filter((item) => isRecordVisibleToFarmer(item, activeUserId))
+      .filter((item) => isRecordVisibleToFarmer(item, activeUserId, hideUnowned))
       .sort((a, b) => {
         const dateCmp = b.collectionDate.localeCompare(a.collectionDate);
         if (dateCmp !== 0) return dateCmp;
@@ -437,17 +451,76 @@ export async function getAllMilkRecords(
   }
 
   const db = await getDatabase();
+  const hideUnowned =
+    activeUserId !== null && (await getUnownedOfflineRequiresClaim());
   const rows = activeUserId
-    ? await db.getAllAsync<MilkRecordRow>(
-        `SELECT * FROM milk_records
-         WHERE is_demo = 0 AND (user_id IS NULL OR user_id = ?)
-         ORDER BY collection_date DESC, created_at DESC`,
-        activeUserId
-      )
+    ? hideUnowned
+      ? await db.getAllAsync<MilkRecordRow>(
+          `SELECT * FROM milk_records
+           WHERE is_demo = 0 AND user_id = ?
+           ORDER BY collection_date DESC, created_at DESC`,
+          activeUserId
+        )
+      : await db.getAllAsync<MilkRecordRow>(
+          `SELECT * FROM milk_records
+           WHERE is_demo = 0 AND (user_id IS NULL OR user_id = ?)
+           ORDER BY collection_date DESC, created_at DESC`,
+          activeUserId
+        )
     : await db.getAllAsync<MilkRecordRow>(
         `SELECT * FROM milk_records
          WHERE is_demo = 0 AND user_id IS NULL
          ORDER BY collection_date DESC, created_at DESC`
+      );
+  return rows.map(mapRowToRecord);
+}
+
+/**
+ * Paginated query helper for large milk histories without loading all rows into RAM.
+ */
+export async function getMilkRecordsPage(
+  activeUserId: string | null,
+  limit = 50,
+  offset = 0
+): Promise<MilkBillRecord[]> {
+  const safeLimit = Math.max(1, Math.min(limit, 500));
+  const safeOffset = Math.max(0, offset);
+
+  if (Platform.OS === 'web') {
+    const all = await getAllMilkRecords(activeUserId);
+    return all.slice(safeOffset, safeOffset + safeLimit);
+  }
+
+  const db = await getDatabase();
+  const hideUnowned =
+    activeUserId !== null && (await getUnownedOfflineRequiresClaim());
+  const rows = activeUserId
+    ? hideUnowned
+      ? await db.getAllAsync<MilkRecordRow>(
+          `SELECT * FROM milk_records
+           WHERE is_demo = 0 AND user_id = ?
+           ORDER BY collection_date DESC, created_at DESC
+           LIMIT ? OFFSET ?`,
+          activeUserId,
+          safeLimit,
+          safeOffset
+        )
+      : await db.getAllAsync<MilkRecordRow>(
+          `SELECT * FROM milk_records
+           WHERE is_demo = 0 AND (user_id IS NULL OR user_id = ?)
+           ORDER BY collection_date DESC, created_at DESC
+           LIMIT ? OFFSET ?`,
+          activeUserId,
+          safeLimit,
+          safeOffset
+        )
+    : await db.getAllAsync<MilkRecordRow>(
+        `SELECT * FROM milk_records
+         WHERE is_demo = 0 AND user_id IS NULL
+         ORDER BY collection_date DESC, created_at DESC
+         LIMIT ? OFFSET ?`,
+        safeLimit,
+        safeOffset
       );
   return rows.map(mapRowToRecord);
 }
@@ -457,14 +530,17 @@ export async function getMilkRecordById(
   activeUserId: string | null = null
 ): Promise<MilkBillRecord | null> {
   if (Platform.OS === 'web') {
+    const hideUnowned = activeUserId !== null && webUnownedRequiresExplicitClaim;
     const found = webRecordsMemory.find((item) => item.id === id) ?? null;
-    if (!found || !isRecordVisibleToFarmer(found, activeUserId)) {
+    if (!found || !isRecordVisibleToFarmer(found, activeUserId, hideUnowned)) {
       return null;
     }
     return found;
   }
 
   const db = await getDatabase();
+  const hideUnowned =
+    activeUserId !== null && (await getUnownedOfflineRequiresClaim());
   const row = await db.getFirstAsync<MilkRecordRow>(
     'SELECT * FROM milk_records WHERE id = ?',
     id
@@ -473,7 +549,7 @@ export async function getMilkRecordById(
     return null;
   }
   const mapped = mapRowToRecord(row);
-  if (!isRecordVisibleToFarmer(mapped, activeUserId)) {
+  if (!isRecordVisibleToFarmer(mapped, activeUserId, hideUnowned)) {
     return null;
   }
   return mapped;
@@ -574,14 +650,20 @@ export async function saveMilkRecord(
     entrySource: input.entrySource === 'ocr_scan' ? 'ocr_scan' : 'manual_draft',
     isDemo,
     notes: (input.notes ?? '').trim(),
-    createdAt: now,
-    updatedAt: now,
+    createdAt: input.createdAt ?? now,
+    updatedAt: input.updatedAt ?? now,
   };
 
   if (Platform.OS === 'web') {
     const idx = webRecordsMemory.findIndex((item) => item.id === record.id);
     if (idx >= 0) {
-      record.createdAt = webRecordsMemory[idx].createdAt;
+      const existing = webRecordsMemory[idx];
+      if (existing.userId !== null && existing.userId !== record.userId) {
+        throw new Error(
+          'Security check failed: cannot overwrite another farmer account record.'
+        );
+      }
+      record.createdAt = input.createdAt ?? existing.createdAt;
       webRecordsMemory[idx] = record;
     } else {
       webRecordsMemory.unshift(record);
@@ -590,11 +672,19 @@ export async function saveMilkRecord(
   }
 
   const db = await getDatabase();
-  const existing = await getMilkRecordById(id, activeUserId);
-  if (existing) {
-    record.createdAt = existing.createdAt;
-    if (!record.cloudId && existing.cloudId) {
-      record.cloudId = existing.cloudId;
+  const rawExisting = await db.getFirstAsync<Pick<MilkRecordRow, 'user_id' | 'created_at' | 'cloud_id'>>(
+    'SELECT user_id, created_at, cloud_id FROM milk_records WHERE id = ?',
+    id
+  );
+  if (rawExisting) {
+    if (rawExisting.user_id !== null && rawExisting.user_id !== record.userId) {
+      throw new Error(
+        'Security check failed: cannot overwrite another farmer account record.'
+      );
+    }
+    record.createdAt = input.createdAt ?? rawExisting.created_at;
+    if (!record.cloudId && rawExisting.cloud_id) {
+      record.cloudId = rawExisting.cloud_id;
     }
   }
   await insertRecordSql(db, record);
@@ -607,6 +697,7 @@ export async function updateRecordSyncState(
     syncStatus: BillSyncStatus;
     syncError?: string | null;
     lastSyncedAt?: string | null;
+    updatedAt?: string;
     receiptImagePath?: string | null;
     cloudId?: string | null;
     userId?: string | null;
@@ -625,6 +716,7 @@ export async function updateRecordSyncState(
           updates.lastSyncedAt !== undefined
             ? updates.lastSyncedAt
             : current.lastSyncedAt,
+        updatedAt: updates.updatedAt ?? current.updatedAt,
         receiptImagePath:
           updates.receiptImagePath !== undefined
             ? updates.receiptImagePath
@@ -650,6 +742,7 @@ export async function updateRecordSyncState(
      SET sync_status = ?,
          sync_error = ?,
          last_synced_at = ?,
+         updated_at = ?,
          receipt_image_path = ?,
          cloud_id = ?,
          user_id = ?
@@ -659,6 +752,7 @@ export async function updateRecordSyncState(
     updates.lastSyncedAt !== undefined
       ? updates.lastSyncedAt
       : (current.last_synced_at ?? null),
+    updates.updatedAt ?? current.updated_at,
     updates.receiptImagePath !== undefined
       ? updates.receiptImagePath
       : (current.receipt_image_path ?? null),
@@ -855,28 +949,35 @@ export async function deleteMilkRecord(
 export async function clearAllMilkRecords(
   activeUserId: string | null = null
 ): Promise<void> {
-  const visible = await getAllMilkRecords(activeUserId);
-
   if (Platform.OS === 'web') {
-    webRecordsMemory = webRecordsMemory.filter(
-      (item) => !isRecordVisibleToFarmer(item, activeUserId)
+    const ownedToDelete = webRecordsMemory.filter((item) =>
+      activeUserId ? item.userId === activeUserId : item.userId === null
     );
+    const deleteIds = new Set(ownedToDelete.map((r) => r.id));
+    webRecordsMemory = webRecordsMemory.filter((item) => !deleteIds.has(item.id));
     return;
   }
 
   const db = await getDatabase();
+  const rowsToDelete = activeUserId
+    ? await db.getAllAsync<Pick<MilkRecordRow, 'local_image_uri'>>(
+        'SELECT local_image_uri FROM milk_records WHERE user_id = ?',
+        activeUserId
+      )
+    : await db.getAllAsync<Pick<MilkRecordRow, 'local_image_uri'>>(
+        'SELECT local_image_uri FROM milk_records WHERE user_id IS NULL'
+      );
+
+  // Never silently wipe unowned offline records when clearing a signed-in account's local cache.
   if (activeUserId) {
-    await db.runAsync(
-      'DELETE FROM milk_records WHERE user_id IS NULL OR user_id = ?',
-      activeUserId
-    );
+    await db.runAsync('DELETE FROM milk_records WHERE user_id = ?', activeUserId);
   } else {
     await db.runAsync('DELETE FROM milk_records WHERE user_id IS NULL');
   }
 
-  for (const item of visible) {
-    if (item.localImageUri) {
-      await deleteLocalBillImage(item.localImageUri);
+  for (const item of rowsToDelete) {
+    if (item.local_image_uri) {
+      await deleteLocalBillImage(item.local_image_uri);
     }
   }
 }
