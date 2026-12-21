@@ -15,14 +15,12 @@ import { EmptyState } from '@/components/StateView';
 import { CardShadow, Palette, Radii, Spacing } from '@/constants/theme';
 import { useDairy } from '@/context/DairyContext';
 import { useLanguage } from '@/context/LanguageContext';
-import { useTheme } from '@/context/ThemeContext';
 import { exportMilkRecordsCsv, type CsvExportResult } from '@/services/csvExport';
 import { useRouter } from 'expo-router';
 
 export default function ExportRecordsScreen() {
   const router = useRouter();
   const { t, format } = useLanguage();
-  const { palette } = useTheme();
   const { records } = useDairy();
 
   const exportFields = [
@@ -105,38 +103,24 @@ export default function ExportRecordsScreen() {
             onAction={() => router.replace('/scan-bill')}
           />
         ) : (
-          <View
-            style={[
-              styles.card,
-              { backgroundColor: palette.surface, borderColor: palette.border },
-              CardShadow,
-            ]}>
+          <View style={[styles.card, CardShadow]}>
             {/* Clean CSV Document Illustration matching reference */}
             <View style={styles.illustrationWrap}>
-              <View
-                style={[
-                  styles.docSheet,
-                  {
-                    backgroundColor: palette.surfaceMuted,
-                    borderColor: palette.borderStrong,
-                  },
-                ]}>
+              <View style={styles.docSheet}>
                 <View style={styles.docLinesWrap}>
                   <View style={styles.docLineShort} />
                   <View style={styles.docLineLong} />
                   <View style={styles.docLineLong} />
                 </View>
-                <View style={[styles.csvPill, { backgroundColor: palette.success }]}>
+                <View style={styles.csvPill}>
                   <Text style={styles.csvPillText}>CSV</Text>
                 </View>
               </View>
             </View>
 
-            <Text style={[styles.title, { color: palette.textPrimary }]}>
-              {t.exportScreen.title}
-            </Text>
+            <Text style={styles.title}>{t.exportScreen.title}</Text>
 
-            <Text style={[styles.countBadgeText, { color: palette.textSecondary }]}>
+            <Text style={styles.countBadgeText}>
               {format(t.exportScreen.selectedCount, {
                 count: records.length,
               })}
@@ -146,16 +130,14 @@ export default function ExportRecordsScreen() {
             <View style={styles.checklistWrap}>
               {exportFields.map((item) => (
                 <View key={item} style={styles.checkRow}>
-                  <View style={[styles.checkCircle, { backgroundColor: palette.success }]}>
+                  <View style={styles.checkCircle}>
                     <MaterialCommunityIcons
                       name="check"
                       size={14}
                       color={Palette.white}
                     />
                   </View>
-                  <Text style={[styles.checkLabel, { color: palette.textPrimary }]}>
-                    {item}
-                  </Text>
+                  <Text style={styles.checkLabel}>{item}</Text>
                 </View>
               ))}
             </View>

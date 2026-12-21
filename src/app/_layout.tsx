@@ -5,27 +5,30 @@ import React, { useEffect } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { WebMobileShell } from '@/components/WebMobileShell';
+import { Palette } from '@/constants/theme';
 import { AuthProvider } from '@/context/AuthContext';
 import { DairyProvider } from '@/context/DairyContext';
 import { LanguageProvider, useLanguage } from '@/context/LanguageContext';
-import { ThemeProvider, useTheme } from '@/context/ThemeContext';
 
 void SplashScreen.preventAutoHideAsync();
 
 function RootNavigator() {
   const { isLanguageLoaded } = useLanguage();
-  const { isThemeLoaded, palette } = useTheme();
 
   useEffect(() => {
-    if (isLanguageLoaded && isThemeLoaded) {
+    if (isLanguageLoaded) {
       void SplashScreen.hideAsync();
     }
-  }, [isLanguageLoaded, isThemeLoaded]);
+  }, [isLanguageLoaded]);
 
   return (
     <>
       <StatusBar style="light" />
-      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: palette.background } }}>
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          contentStyle: { backgroundColor: Palette.background },
+        }}>
         <Stack.Screen name="index" />
         <Stack.Screen name="language-select" />
         <Stack.Screen name="(tabs)" />
@@ -41,17 +44,15 @@ function RootNavigator() {
 export default function RootLayout() {
   return (
     <SafeAreaProvider>
-      <ThemeProvider>
-        <LanguageProvider>
-          <DairyProvider>
-            <AuthProvider>
-              <WebMobileShell>
-                <RootNavigator />
-              </WebMobileShell>
-            </AuthProvider>
-          </DairyProvider>
-        </LanguageProvider>
-      </ThemeProvider>
+      <LanguageProvider>
+        <DairyProvider>
+          <AuthProvider>
+            <WebMobileShell>
+              <RootNavigator />
+            </WebMobileShell>
+          </AuthProvider>
+        </DairyProvider>
+      </LanguageProvider>
     </SafeAreaProvider>
   );
 }

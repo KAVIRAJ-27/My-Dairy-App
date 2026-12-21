@@ -2,8 +2,7 @@ import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
 
-import { MaxContentWidth } from '@/constants/theme';
-import { useTheme } from '@/context/ThemeContext';
+import { MaxContentWidth, Palette } from '@/constants/theme';
 
 interface ScreenContainerProps {
   children: React.ReactNode;
@@ -16,14 +15,10 @@ export function ScreenContainer({
   edges = ['top'],
   header,
 }: ScreenContainerProps) {
-  const { palette } = useTheme();
-
   return (
-    <SafeAreaView
-      style={[styles.safeArea, { backgroundColor: palette.headerBg }]}
-      edges={edges}>
+    <SafeAreaView style={styles.safeArea} edges={edges}>
       {header}
-      <View style={[styles.outerBody, { backgroundColor: palette.background }]}>
+      <View style={styles.outerBody}>
         <View style={styles.innerContent}>{children}</View>
       </View>
     </SafeAreaView>
@@ -33,9 +28,11 @@ export function ScreenContainer({
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
+    backgroundColor: Palette.primary,
   },
   outerBody: {
     flex: 1,
+    backgroundColor: Palette.background,
     alignItems: 'center',
   },
   innerContent: {

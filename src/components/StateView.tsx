@@ -5,17 +5,13 @@ import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { AppButton, type MaterialIconName } from '@/components/AppButton';
 import { Palette, Radii, Spacing, Typography } from '@/constants/theme';
 import { useLanguage } from '@/context/LanguageContext';
-import { useTheme } from '@/context/ThemeContext';
 
 export function LoadingState({ message }: { message?: string }) {
   const { t } = useLanguage();
-  const { palette } = useTheme();
   return (
     <View style={styles.centerBox}>
-      <ActivityIndicator size="large" color={palette.primary} />
-      <Text style={[styles.loadingText, { color: palette.textSecondary }]}>
-        {message ?? t.states.loadingDefault}
-      </Text>
+      <ActivityIndicator size="large" color={Palette.primary} />
+      <Text style={styles.loadingText}>{message ?? t.states.loadingDefault}</Text>
     </View>
   );
 }
@@ -39,18 +35,13 @@ export function EmptyState({
   secondaryLabel,
   onSecondaryAction,
 }: EmptyStateProps) {
-  const { palette } = useTheme();
   return (
-    <View
-      style={[
-        styles.cardBox,
-        { backgroundColor: palette.surface, borderColor: palette.border },
-      ]}>
-      <View style={[styles.iconCircle, { backgroundColor: palette.primaryTint }]}>
-        <MaterialCommunityIcons name={icon} size={34} color={palette.primary} />
+    <View style={styles.cardBox}>
+      <View style={styles.iconCircle}>
+        <MaterialCommunityIcons name={icon} size={34} color={Palette.primary} />
       </View>
-      <Text style={[styles.title, { color: palette.textPrimary }]}>{title}</Text>
-      <Text style={[styles.message, { color: palette.textSecondary }]}>{message}</Text>
+      <Text style={styles.title}>{title}</Text>
+      <Text style={styles.message}>{message}</Text>
       {actionLabel && onAction ? (
         <View style={styles.actionsWrap}>
           <AppButton label={actionLabel} onPress={onAction} icon="plus-circle-outline" />
@@ -80,24 +71,13 @@ export function ErrorState({
   onRetry,
 }: ErrorStateProps) {
   const { t } = useLanguage();
-  const { palette } = useTheme();
   return (
-    <View
-      style={[
-        styles.cardBox,
-        { backgroundColor: palette.surface, borderColor: palette.dangerBorder },
-      ]}>
-      <View style={[styles.iconCircle, { backgroundColor: palette.dangerTint }]}>
-        <MaterialCommunityIcons
-          name="alert-circle-outline"
-          size={34}
-          color={palette.danger}
-        />
+    <View style={[styles.cardBox, styles.errorCard]}>
+      <View style={[styles.iconCircle, styles.errorIconCircle]}>
+        <MaterialCommunityIcons name="alert-circle-outline" size={34} color={Palette.danger} />
       </View>
-      <Text style={[styles.title, { color: palette.textPrimary }]}>
-        {title ?? t.states.errorDefaultTitle}
-      </Text>
-      <Text style={[styles.message, { color: palette.textSecondary }]}>{message}</Text>
+      <Text style={styles.title}>{title ?? t.states.errorDefaultTitle}</Text>
+      <Text style={styles.message}>{message}</Text>
       {onRetry ? (
         <View style={styles.actionsWrap}>
           <AppButton label={t.common.tryAgain} onPress={onRetry} icon="refresh" />

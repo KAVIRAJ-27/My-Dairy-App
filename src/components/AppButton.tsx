@@ -9,22 +9,9 @@ import {
   type ViewStyle,
 } from 'react-native';
 
-import {
-  CardShadow,
-  Palette,
-  Spacing,
-  TouchTargets,
-  Typography,
-} from '@/constants/theme';
-import { useTheme } from '@/context/ThemeContext';
+import { Palette, Radii, Spacing, TouchTargets, Typography } from '@/constants/theme';
 
-export type AppButtonVariant =
-  | 'primary'
-  | 'secondary'
-  | 'success'
-  | 'outline'
-  | 'danger'
-  | 'white';
+export type AppButtonVariant = 'primary' | 'secondary' | 'success' | 'outline' | 'danger';
 
 export type MaterialIconName = React.ComponentProps<typeof MaterialCommunityIcons>['name'];
 
@@ -49,46 +36,25 @@ export function AppButton({
   style,
   testID,
 }: AppButtonProps) {
-  const { palette } = useTheme();
   const isDisabled = disabled || loading;
 
   const containerStyle = [
     styles.base,
-    variant === 'primary' && { backgroundColor: palette.primary },
-    variant === 'secondary' && {
-      backgroundColor: palette.primaryTint,
-      borderWidth: 1,
-      borderColor: palette.primaryTintBorder,
-    },
-    variant === 'success' && { backgroundColor: palette.success },
-    variant === 'outline' && {
-      backgroundColor: palette.surface,
-      borderWidth: 1.5,
-      borderColor: palette.primary,
-    },
-    variant === 'danger' && { backgroundColor: palette.danger },
-    variant === 'white' && [
-      {
-        backgroundColor: palette.surface,
-        borderWidth: 1,
-        borderColor: palette.border,
-      },
-      CardShadow,
-    ],
+    variant === 'primary' && styles.primary,
+    variant === 'secondary' && styles.secondary,
+    variant === 'success' && styles.success,
+    variant === 'outline' && styles.outline,
+    variant === 'danger' && styles.danger,
     isDisabled && styles.disabled,
     style,
   ];
 
   const textColor =
     variant === 'outline'
-      ? palette.primary
+      ? Palette.primary
       : variant === 'secondary'
-        ? palette.primaryDark
-        : variant === 'white'
-          ? palette.textPrimary
-          : palette.white;
-
-  const iconColor = variant === 'white' ? palette.primary : textColor;
+        ? Palette.primaryDark
+        : Palette.white;
 
   return (
     <Pressable
@@ -102,13 +68,9 @@ export function AppButton({
       {loading ? (
         <ActivityIndicator size="small" color={textColor} />
       ) : icon ? (
-        <MaterialCommunityIcons name={icon} size={20} color={iconColor} />
+        <MaterialCommunityIcons name={icon} size={20} color={textColor} />
       ) : null}
-      <Text
-        style={[styles.label, { color: textColor }]}
-        numberOfLines={1}
-        adjustsFontSizeToFit
-        minimumFontScale={0.8}>
+      <Text style={[styles.label, { color: textColor }]} numberOfLines={1}>
         {label}
       </Text>
     </Pressable>
@@ -120,7 +82,7 @@ const styles = StyleSheet.create({
     minHeight: TouchTargets.buttonHeight,
     paddingHorizontal: Spacing.lg,
     paddingVertical: Spacing.md,
-    borderRadius: 14,
+    borderRadius: Radii.md,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -145,21 +107,14 @@ const styles = StyleSheet.create({
   danger: {
     backgroundColor: Palette.danger,
   },
-  whiteBtn: {
-    backgroundColor: Palette.white,
-    borderWidth: 1,
-    borderColor: Palette.border,
-  },
   disabled: {
     opacity: 0.55,
   },
   pressed: {
-    opacity: 0.86,
+    opacity: 0.85,
   },
   label: {
     ...Typography.cardTitle,
     fontWeight: '700',
-    flexShrink: 1,
-    textAlign: 'center',
   },
 });

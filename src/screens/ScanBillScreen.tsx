@@ -4,7 +4,6 @@ import { Image } from 'expo-image';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
 import React, { useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -16,7 +15,6 @@ import {
   Text,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppButton } from '@/components/AppButton';
 import { AppHeader } from '@/components/AppHeader';
@@ -25,7 +23,6 @@ import { ScreenContainer } from '@/components/ScreenContainer';
 import { LoadingState } from '@/components/StateView';
 import {
   CardShadow,
-  MaxContentWidth,
   Palette,
   Radii,
   Spacing,
@@ -33,7 +30,6 @@ import {
   Typography,
 } from '@/constants/theme';
 import { useLanguage } from '@/context/LanguageContext';
-import { useTheme } from '@/context/ThemeContext';
 import {
   persistBillImageLocally,
   validateSupportedBillImage,
@@ -44,7 +40,6 @@ import { createPendingScanDraft } from '@/services/scanDraftStore';
 export default function ScanBillScreen() {
   const router = useRouter();
   const { t } = useLanguage();
-  const { palette } = useTheme();
   const cameraRef = useRef<CameraView | null>(null);
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
 
@@ -67,7 +62,9 @@ export default function ScanBillScreen() {
     if (stage === 'Preparing image for reading...') return t.scan.progressPreparing;
     if (stage === 'Compressing image for upload...') return t.scan.progressCompressing;
     if (stage === 'Reading bill layout with AI OCR...') return t.scan.progressCloudAi;
-    if (stage === 'Cloud OCR unavailable — reading on-device...') return t.scan.progressCloudFallback;
+    if (stage === 'Cloud OCR unavailable — reading on-device...') {
+      return t.scan.progressCloudFallback;
+    }
     if (stage === 'Reading printed bill text (Pass 1)...') return t.scan.progressPass1;
     if (stage === 'Refining bill focus and retrying...') return t.scan.progressRefining;
     if (stage === 'Checking alternate orientation...') return t.scan.progressRotating;
@@ -101,9 +98,7 @@ export default function ScanBillScreen() {
       setCapturedMimeType('image/jpeg');
       setPersistedUri(null);
     } catch (err) {
-      setScanError(
-        err instanceof Error ? err.message : t.scan.errCapture
-      );
+      setScanError(err instanceof Error ? err.message : t.scan.errCapture);
     } finally {
       setIsCapturing(false);
     }
@@ -143,9 +138,7 @@ export default function ScanBillScreen() {
       setCapturedMimeType(asset.mimeType ?? null);
       setPersistedUri(null);
     } catch (err) {
-      setScanError(
-        err instanceof Error ? err.message : t.scan.errGalleryOpen
-      );
+      setScanError(err instanceof Error ? err.message : t.scan.errGalleryOpen);
     }
   };
 
@@ -177,9 +170,7 @@ export default function ScanBillScreen() {
       setCapturedMimeType(asset.mimeType ?? 'image/jpeg');
       setPersistedUri(null);
     } catch (err) {
-      setScanError(
-        err instanceof Error ? err.message : t.scan.errCameraCropper
-      );
+      setScanError(err instanceof Error ? err.message : t.scan.errCameraCropper);
     }
   };
 
@@ -202,9 +193,7 @@ export default function ScanBillScreen() {
       setCapturedMimeType('image/jpeg');
       setPersistedUri(null);
     } catch (err) {
-      setScanError(
-        err instanceof Error ? err.message : t.scan.errRotate
-      );
+      setScanError(err instanceof Error ? err.message : t.scan.errRotate);
     } finally {
       setIsAdjusting(false);
     }
@@ -253,8 +242,7 @@ export default function ScanBillScreen() {
 
       router.push({ pathname: '/review-bill', params: { draftId } });
     } catch (err) {
-      const message =
-        err instanceof Error ? err.message : t.scan.errOcrFailed;
+      const message = err instanceof Error ? err.message : t.scan.errOcrFailed;
       setScanError(message);
     } finally {
       setIsExtractingOcr(false);
@@ -277,13 +265,11 @@ export default function ScanBillScreen() {
       });
       router.push({ pathname: '/review-bill', params: { draftId } });
     } catch (err) {
-      setScanError(
-        err instanceof Error ? err.message : t.scan.errSaveLocal
-      );
+      setScanError(err instanceof Error ? err.message : t.scan.errSaveLocal);
     }
   };
 
-  // Stage 1: Captured / Picked image preview & OCR extraction
+  // Stage 1: Preview & OCR extraction once an image is captured or picked
   if (capturedUri) {
     return (
       <ScreenContainer
@@ -319,12 +305,7 @@ export default function ScanBillScreen() {
             </View>
           ) : null}
 
-          <View
-            style={[
-              styles.previewCard,
-              { backgroundColor: palette.surface, borderColor: palette.border },
-              CardShadow,
-            ]}>
+          <View style={[styles.previewCard, CardShadow]}>
             <View style={styles.previewImageFrame}>
               <Image
                 source={{ uri: capturedUri }}
@@ -407,7 +388,13 @@ export default function ScanBillScreen() {
     return (
       <ScreenContainer
         edges={['top', 'bottom']}
-        header={<AppHeader title={t.scan.headerTitle} subtitle={t.scan.checkingCamera} showBack />}>
+        header={
+          <AppHeader
+            title={t.scan.headerTitle}
+            subtitle={t.scan.checkingCamera}
+            showBack
+          />
+        }>
         <LoadingState message={t.scan.checkingCameraMsg} />
       </ScreenContainer>
     );
@@ -500,211 +487,152 @@ export default function ScanBillScreen() {
     );
   }
 
-  // Stage 3: Full-screen camera interface matching reference
+  // Stage 3: Active camera viewfinder (original clean card layout)
   return (
-    <SafeAreaView style={styles.cameraScreenSafe} edges={['top', 'bottom']}>
-      <StatusBar style="light" />
-      <View style={styles.cameraScreenInner}>
-        {/* Dark Top Bar */}
-        <View style={styles.cameraTopBar}>
-          <Pressable
-            onPress={handleCancel}
-            accessibilityRole="button"
-            accessibilityLabel={t.common.back}
-            style={({ pressed }) => [styles.topCircleBtn, pressed && styles.pressed]}>
-            <MaterialCommunityIcons name="arrow-left" size={24} color={Palette.white} />
-          </Pressable>
-
-          <Text style={styles.cameraTitle} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>
-            {t.scan.headerTitle}
-          </Text>
-
-          <Pressable
-            onPress={() =>
-              setFlashMode((prev) => (prev === 'off' ? 'on' : 'off'))
-            }
-            accessibilityRole="button"
-            accessibilityLabel={flashMode === 'on' ? t.scan.flashOffA11y : t.scan.flashOnA11y}
-            style={({ pressed }) => [
-              styles.topCircleBtn,
-              flashMode === 'on' && styles.flashActiveBtn,
-              pressed && styles.pressed,
-            ]}>
-            <MaterialCommunityIcons
-              name={flashMode === 'on' ? 'flash' : 'flash-off'}
-              size={22}
-              color={flashMode === 'on' ? '#FDE047' : Palette.white}
-            />
-          </Pressable>
-        </View>
-
+    <ScreenContainer
+      edges={['top', 'bottom']}
+      header={
+        <AppHeader
+          title={t.scan.headerTitle}
+          subtitle={t.scan.alignHint}
+          showBack
+          onBackPress={handleCancel}
+          rightElement={
+            <Pressable
+              onPress={() =>
+                setFlashMode((prev) => (prev === 'off' ? 'on' : 'off'))
+              }
+              accessibilityRole="button"
+              accessibilityLabel={
+                flashMode === 'on' ? t.scan.flashOffA11y : t.scan.flashOnA11y
+              }
+              style={({ pressed }) => [styles.flashBtn, pressed && styles.pressed]}>
+              <MaterialCommunityIcons
+                name={flashMode === 'on' ? 'flash' : 'flash-off'}
+                size={20}
+                color={Palette.white}
+              />
+            </Pressable>
+          }
+        />
+      }>
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}>
         {scanError ? (
-          <View style={styles.cameraErrorBanner}>
+          <View style={styles.errorBanner}>
             <MaterialCommunityIcons
               name="alert-circle-outline"
-              size={18}
-              color={Palette.white}
+              size={20}
+              color={Palette.danger}
+              style={styles.bannerIcon}
             />
-            <Text style={styles.cameraErrorText}>{scanError}</Text>
+            <Text style={styles.errorText}>{scanError}</Text>
           </View>
         ) : null}
 
-        {/* Full-screen Live Viewfinder + Bracket Frame */}
-        <View style={styles.viewfinderWrap}>
-          <CameraView
-            ref={cameraRef}
-            style={styles.cameraPreview}
-            facing="back"
-            flash={flashMode}
-            onCameraReady={() => setCameraReady(true)}
-          />
-
-          <View pointerEvents="none" style={styles.frameOverlayContainer}>
-            <View style={styles.guideFrame}>
+        <View style={[styles.cameraCard, CardShadow]}>
+          <View style={styles.cameraBox}>
+            <CameraView
+              ref={cameraRef}
+              style={styles.cameraPreview}
+              facing="back"
+              flash={flashMode}
+              onCameraReady={() => setCameraReady(true)}
+            />
+            <View pointerEvents="none" style={styles.guideOverlay}>
               <View style={[styles.corner, styles.topLeft]} />
               <View style={[styles.corner, styles.topRight]} />
               <View style={[styles.corner, styles.bottomLeft]} />
               <View style={[styles.corner, styles.bottomRight]} />
             </View>
-            <View style={styles.alignCaptionPill}>
-              <Text style={styles.alignCaptionText}>
-                {t.scan.alignHint}
-              </Text>
-            </View>
+            {!cameraReady ? (
+              <View style={styles.cameraStartingOverlay}>
+                <ActivityIndicator size="large" color={Palette.white} />
+                <Text style={styles.ocrOverlayText}>{t.scan.startingCamera}</Text>
+              </View>
+            ) : null}
           </View>
 
-          {!cameraReady ? (
-            <View style={styles.cameraStartingOverlay}>
-              <ActivityIndicator size="large" color={Palette.white} />
-              <Text style={styles.ocrOverlayText}>{t.scan.startingCamera}</Text>
-            </View>
-          ) : null}
-        </View>
+          <Text style={styles.tipCaption}>{t.scan.alignHint}</Text>
 
-        {/* Bottom Dark Shutter Controls */}
-        <View style={styles.bottomControlBar}>
-          <Pressable
-            onPress={() => void handlePickFromGallery()}
-            accessibilityRole="button"
-            accessibilityLabel={t.scan.galleryA11y}
-            style={({ pressed }) => [styles.galleryBtn, pressed && styles.pressed]}>
-            <MaterialCommunityIcons
-              name="image-outline"
-              size={26}
-              color={Palette.white}
-            />
-          </Pressable>
-
-          <Pressable
+          <AppButton
+            label={t.scan.captureA11y}
+            icon="camera"
+            loading={isCapturing}
+            disabled={!cameraReady}
             onPress={() => void handleCapturePhoto()}
-            disabled={!cameraReady || isCapturing}
-            accessibilityRole="button"
-            accessibilityLabel={t.scan.captureA11y}
-            style={({ pressed }) => [
-              styles.shutterOuter,
-              (!cameraReady || isCapturing) && styles.disabledBtn,
-              pressed && styles.shutterPressed,
-            ]}>
-            <View style={styles.shutterInner}>
-              {isCapturing ? (
-                <ActivityIndicator size="small" color={Palette.primary} />
-              ) : null}
-            </View>
-          </Pressable>
-
-          <Pressable
-            onPress={() => void handleLaunchSystemCameraWithCrop()}
-            accessibilityRole="button"
-            accessibilityLabel={t.scan.cropA11y}
-            style={({ pressed }) => [styles.cropActionBtn, pressed && styles.pressed]}>
-            <MaterialCommunityIcons name="crop" size={22} color={Palette.white} />
-            <Text style={styles.cropActionText}>{t.scan.crop}</Text>
-          </Pressable>
+          />
         </View>
-      </View>
-    </SafeAreaView>
+
+        <View style={styles.secondaryOptions}>
+          <AppButton
+            label={t.scan.chooseFromGallery}
+            icon="image-edit-outline"
+            variant="secondary"
+            onPress={() => void handlePickFromGallery()}
+          />
+          <AppButton
+            label={t.scan.crop}
+            icon="crop"
+            variant="outline"
+            onPress={() => void handleLaunchSystemCameraWithCrop()}
+          />
+          <AppButton
+            label={t.common.cancel}
+            icon="close"
+            variant="outline"
+            onPress={handleCancel}
+          />
+        </View>
+      </ScrollView>
+    </ScreenContainer>
   );
 }
 
-const CORNER_SIZE = 32;
-const CORNER_THICKNESS = 3.5;
+const CORNER_SIZE = 24;
+const CORNER_THICKNESS = 3;
 
 const styles = StyleSheet.create({
-  cameraScreenSafe: {
-    flex: 1,
-    backgroundColor: '#060A12',
-    alignItems: 'center',
+  scrollContent: {
+    padding: Spacing.lg,
+    gap: Spacing.lg,
+    paddingBottom: Spacing.xxxl,
   },
-  cameraScreenInner: {
-    flex: 1,
-    width: '100%',
-    maxWidth: MaxContentWidth,
-    backgroundColor: '#060A12',
-  },
-  cameraTopBar: {
+  flashBtn: {
     flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
-    backgroundColor: 'rgba(6, 10, 18, 0.92)',
-  },
-  topCircleBtn: {
-    width: TouchTargets.minHeight,
-    height: TouchTargets.minHeight,
-    borderRadius: Radii.pill,
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.18)',
+    width: 40,
+    height: 40,
+    borderRadius: Radii.pill,
   },
-  flashActiveBtn: {
-    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+  cameraCard: {
+    backgroundColor: Palette.surface,
+    borderRadius: Radii.lg,
+    borderWidth: 1,
+    borderColor: Palette.border,
+    padding: Spacing.md,
+    gap: Spacing.md,
   },
-  cameraTitle: {
-    fontSize: 19,
-    fontWeight: '700',
-    color: Palette.white,
-  },
-  cameraErrorBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.sm,
-    marginHorizontal: Spacing.lg,
-    marginBottom: Spacing.xs,
-    backgroundColor: 'rgba(211, 47, 47, 0.9)',
+  cameraBox: {
+    height: 360,
     borderRadius: Radii.md,
-    paddingHorizontal: Spacing.md,
-    paddingVertical: Spacing.sm,
-  },
-  cameraErrorText: {
-    flex: 1,
-    ...Typography.caption,
-    color: Palette.white,
-    fontWeight: '600',
-  },
-  viewfinderWrap: {
-    flex: 1,
+    overflow: 'hidden',
+    backgroundColor: '#0F172A',
     position: 'relative',
-    backgroundColor: '#0B1220',
   },
   cameraPreview: {
     flex: 1,
   },
-  frameOverlayContainer: {
+  guideOverlay: {
     position: 'absolute',
     top: 0,
     right: 0,
     bottom: 0,
     left: 0,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: Spacing.xxl,
-    gap: Spacing.lg,
-  },
-  guideFrame: {
-    width: '100%',
-    height: '68%',
-    maxHeight: 430,
-    position: 'relative',
+    margin: Spacing.lg,
   },
   corner: {
     position: 'absolute',
@@ -740,99 +668,36 @@ const styles = StyleSheet.create({
     borderRightWidth: CORNER_THICKNESS,
     borderBottomRightRadius: 6,
   },
-  alignCaptionPill: {
-    backgroundColor: 'rgba(6, 10, 18, 0.65)',
-    paddingHorizontal: Spacing.lg,
-    paddingVertical: 7,
-    borderRadius: Radii.pill,
-  },
-  alignCaptionText: {
-    fontSize: 13.5,
-    fontWeight: '600',
-    color: Palette.white,
-  },
   cameraStartingOverlay: {
     position: 'absolute',
     top: 0,
     right: 0,
     bottom: 0,
     left: 0,
-    backgroundColor: 'rgba(11, 18, 32, 0.78)',
+    backgroundColor: 'rgba(15, 23, 42, 0.72)',
     alignItems: 'center',
     justifyContent: 'center',
     gap: Spacing.sm,
   },
-  bottomControlBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: Spacing.xxl,
-    paddingVertical: Spacing.xl,
-    backgroundColor: '#060A12',
+  tipCaption: {
+    ...Typography.caption,
+    color: Palette.textSecondary,
+    textAlign: 'center',
+    lineHeight: 18,
   },
-  galleryBtn: {
-    width: 52,
-    height: 52,
-    borderRadius: 12,
-    borderWidth: 1.5,
-    borderColor: 'rgba(255, 255, 255, 0.45)',
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  shutterOuter: {
-    width: 78,
-    height: 78,
-    borderRadius: 39,
-    borderWidth: 4,
-    borderColor: Palette.white,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 4,
-  },
-  shutterInner: {
-    width: '100%',
-    height: '100%',
-    borderRadius: 34,
-    backgroundColor: Palette.white,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  shutterPressed: {
-    transform: [{ scale: 0.94 }],
-  },
-  cropActionBtn: {
-    width: 52,
-    height: 52,
-    borderRadius: 12,
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 2,
-  },
-  cropActionText: {
-    fontSize: 10.5,
-    fontWeight: '600',
-    color: Palette.white,
-  },
-  disabledBtn: {
-    opacity: 0.5,
-  },
-  scrollContent: {
-    padding: Spacing.lg,
-    gap: Spacing.lg,
-    paddingBottom: Spacing.xxxl,
+  secondaryOptions: {
+    gap: Spacing.sm,
   },
   previewCard: {
     backgroundColor: Palette.surface,
-    borderRadius: 18,
+    borderRadius: Radii.lg,
     borderWidth: 1,
     borderColor: Palette.border,
     padding: Spacing.md,
     gap: Spacing.md,
   },
   previewImageFrame: {
-    height: 360,
+    height: 340,
     borderRadius: Radii.md,
     backgroundColor: '#0F172A',
     overflow: 'hidden',
@@ -848,7 +713,7 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
-    backgroundColor: 'rgba(15, 76, 151, 0.82)',
+    backgroundColor: 'rgba(13, 71, 161, 0.78)',
     alignItems: 'center',
     justifyContent: 'center',
     gap: Spacing.md,
@@ -871,7 +736,7 @@ const styles = StyleSheet.create({
   },
   permissionCard: {
     backgroundColor: Palette.surface,
-    borderRadius: 18,
+    borderRadius: Radii.lg,
     borderWidth: 1,
     borderColor: Palette.border,
     padding: Spacing.xxl,
@@ -879,15 +744,15 @@ const styles = StyleSheet.create({
     gap: Spacing.md,
   },
   permissionIconCircle: {
-    width: 76,
-    height: 76,
+    width: TouchTargets.minHeight + 24,
+    height: TouchTargets.minHeight + 24,
     borderRadius: Radii.pill,
     backgroundColor: Palette.primaryTint,
     alignItems: 'center',
     justifyContent: 'center',
   },
   permissionTitle: {
-    ...Typography.title,
+    ...Typography.sectionTitle,
     color: Palette.textPrimary,
     textAlign: 'center',
   },
@@ -906,21 +771,21 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
     gap: Spacing.sm,
     backgroundColor: Palette.dangerTint,
-    borderRadius: Radii.md,
     borderWidth: 1,
     borderColor: Palette.dangerBorder,
+    borderRadius: Radii.md,
     padding: Spacing.md,
   },
   bannerIcon: {
-    marginTop: 2,
+    marginTop: 1,
   },
   errorText: {
     flex: 1,
-    ...Typography.body,
-    fontSize: 14,
+    ...Typography.caption,
     color: Palette.danger,
+    lineHeight: 18,
   },
   pressed: {
-    opacity: 0.78,
+    opacity: 0.75,
   },
 });

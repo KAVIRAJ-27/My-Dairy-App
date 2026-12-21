@@ -9,7 +9,6 @@ import {
 
 import { Palette, Radii, Spacing, TouchTargets, Typography } from '@/constants/theme';
 import { useLanguage } from '@/context/LanguageContext';
-import { useTheme } from '@/context/ThemeContext';
 
 interface FormFieldProps {
   label: string;
@@ -37,38 +36,19 @@ export function FormField({
   multiline = false,
 }: FormFieldProps) {
   const { t } = useLanguage();
-  const { palette, isDark } = useTheme();
   const showAttention = !error && Boolean(attentionBadge);
 
   return (
     <View style={styles.wrapper}>
       <View style={styles.labelRow}>
-        <Text style={[styles.label, { color: palette.textPrimary }]}>{label}</Text>
+        <Text style={styles.label}>{label}</Text>
         {attentionBadge === 'missing' ? (
-          <View
-            style={[
-              styles.attentionPill,
-              {
-                backgroundColor: palette.warningTint,
-                borderColor: palette.warningBorder,
-              },
-            ]}>
-            <Text style={[styles.attentionPillText, { color: palette.warning }]}>
-              {t.review.enterFromBill}
-            </Text>
+          <View style={styles.attentionPill}>
+            <Text style={styles.attentionPillText}>{t.review.enterFromBill}</Text>
           </View>
         ) : attentionBadge === 'uncertain' ? (
-          <View
-            style={[
-              styles.attentionPill,
-              {
-                backgroundColor: palette.warningTint,
-                borderColor: palette.warningBorder,
-              },
-            ]}>
-            <Text style={[styles.attentionPillText, { color: palette.warning }]}>
-              {t.review.checkOcr}
-            </Text>
+          <View style={styles.attentionPill}>
+            <Text style={styles.attentionPillText}>{t.review.checkOcr}</Text>
           </View>
         ) : null}
       </View>
@@ -76,44 +56,28 @@ export function FormField({
       <View
         style={[
           styles.inputRow,
-          {
-            backgroundColor: palette.surface,
-            borderColor: palette.borderStrong,
-          },
           multiline && styles.multilineRow,
-          !editable && { backgroundColor: palette.surfaceMuted },
-          showAttention && {
-            borderColor: palette.warning,
-            backgroundColor: isDark ? palette.warningTint : '#FFFDF7',
-          },
-          Boolean(error) && { borderColor: palette.danger },
+          !editable && styles.readOnlyRow,
+          showAttention && styles.attentionRow,
+          Boolean(error) && styles.errorRow,
         ]}>
         <TextInput
           value={value}
           onChangeText={onChangeText}
           placeholder={placeholder}
-          placeholderTextColor={palette.textMuted}
+          placeholderTextColor={Palette.textMuted}
           keyboardType={keyboardType}
           editable={editable}
           multiline={multiline}
-          style={[
-            styles.input,
-            { color: palette.textPrimary },
-            multiline && styles.multilineInput,
-          ]}
+          style={[styles.input, multiline && styles.multilineInput]}
         />
         {unit ? (
-          <View
-            style={[styles.unitBadge, { backgroundColor: palette.primaryTint }]}>
-            <Text style={[styles.unitText, { color: palette.primaryDark }]}>
-              {unit}
-            </Text>
+          <View style={styles.unitBadge}>
+            <Text style={styles.unitText}>{unit}</Text>
           </View>
         ) : null}
       </View>
-      {error ? (
-        <Text style={[styles.errorText, { color: palette.danger }]}>{error}</Text>
-      ) : null}
+      {error ? <Text style={styles.errorText}>{error}</Text> : null}
     </View>
   );
 }

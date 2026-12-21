@@ -9,7 +9,7 @@
       "mydairyapp",
       "com.mydairy.app"
     ],
-    "userInterfaceStyle": "automatic",
+    "userInterfaceStyle": "light",
     "ios": {
       "icon": "./assets/expo.icon",
       "bundleIdentifier": "com.mydairy.app"

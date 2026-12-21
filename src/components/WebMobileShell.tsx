@@ -1,7 +1,7 @@
 import React, { useSyncExternalStore } from 'react';
 import { Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 
-import { useTheme } from '@/context/ThemeContext';
+import { Palette } from '@/constants/theme';
 
 interface WebMobileShellProps {
   children: React.ReactNode;
@@ -16,7 +16,6 @@ const emptySubscribe = () => () => {};
  */
 export function WebMobileShell({ children }: WebMobileShellProps) {
   const { width, height } = useWindowDimensions();
-  const { palette, isDark } = useTheme();
   const isHydrated = useSyncExternalStore(
     emptySubscribe,
     () => true,
@@ -31,32 +30,19 @@ export function WebMobileShell({ children }: WebMobileShellProps) {
   const targetHeight = Math.min(Math.max(height - 32, 600), 860);
 
   return (
-    <View
-      style={
-        isDesktopFrame
-          ? [
-              styles.desktopBackdrop,
-              { backgroundColor: isDark ? '#060B14' : '#D6E4F7' },
-            ]
-          : [styles.mobileFull, { backgroundColor: palette.background }]
-      }>
+    <View style={isDesktopFrame ? styles.desktopBackdrop : styles.mobileFull}>
       <View
         style={
           isDesktopFrame
-            ? [
-                styles.phoneFrame,
-                { height: targetHeight, backgroundColor: palette.background },
-              ]
-            : [styles.mobileFull, { backgroundColor: palette.background }]
+            ? [styles.phoneFrame, { height: targetHeight }]
+            : styles.mobileFull
         }>
         {isDesktopFrame ? (
           <View style={styles.topBezelBar}>
             <View style={styles.speakerPill} />
           </View>
         ) : null}
-        <View style={[styles.appViewport, { backgroundColor: palette.background }]}>
-          {children}
-        </View>
+        <View style={styles.appViewport}>{children}</View>
       </View>
     </View>
   );
@@ -66,9 +52,11 @@ const styles = StyleSheet.create({
   mobileFull: {
     flex: 1,
     width: '100%',
+    backgroundColor: Palette.background,
   },
   desktopBackdrop: {
     flex: 1,
+    backgroundColor: '#D6E4F7',
     alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: 16,
@@ -80,6 +68,7 @@ const styles = StyleSheet.create({
     borderRadius: 34,
     borderWidth: 6,
     borderColor: '#0F172A',
+    backgroundColor: Palette.background,
     overflow: 'hidden',
     shadowColor: '#0F172A',
     shadowOffset: { width: 0, height: 18 },
@@ -100,6 +89,7 @@ const styles = StyleSheet.create({
   },
   appViewport: {
     flex: 1,
+    backgroundColor: Palette.background,
     overflow: 'hidden',
   },
 });
