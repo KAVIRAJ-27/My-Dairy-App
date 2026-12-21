@@ -484,6 +484,12 @@ export const hi: TranslationDictionary = {
     exportData: 'डेटा निर्यात करें',
     farmerCloudStorage: 'किसान प्रोफ़ाइल, क्लाउड और स्टोरेज',
     language: 'भाषा',
+    appearance: 'दिखावट',
+    themeModes: {
+      system: 'सिस्टम',
+      light: 'लाइट',
+      dark: 'डार्क',
+    },
     aboutApp: 'ऐप के बारे में',
     helpSupport: 'सहायता और समर्थन',
     logout: 'लॉग आउट',

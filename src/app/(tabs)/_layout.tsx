@@ -3,31 +3,32 @@ import { Tabs } from 'expo-router';
 import React from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Palette } from '@/constants/theme';
 import { useLanguage } from '@/context/LanguageContext';
+import { useTheme } from '@/context/ThemeContext';
 
 export default function TabsLayout() {
   const insets = useSafeAreaInsets();
   const { t } = useLanguage();
+  const { palette } = useTheme();
   const bottomInset = Math.max(insets.bottom, 8);
 
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: Palette.primary,
-        tabBarInactiveTintColor: Palette.textMuted,
+        tabBarActiveTintColor: palette.primary,
+        tabBarInactiveTintColor: palette.textMuted,
         tabBarStyle: {
-          backgroundColor: Palette.surface,
+          backgroundColor: palette.surface,
           borderTopWidth: 1,
-          borderTopColor: Palette.border,
+          borderTopColor: palette.border,
           height: 62 + bottomInset,
           paddingTop: 6,
           paddingBottom: bottomInset,
           elevation: 8,
           shadowColor: '#0F172A',
           shadowOffset: { width: 0, height: -2 },
-          shadowOpacity: 0.06,
+          shadowOpacity: 0.08,
           shadowRadius: 8,
         },
         tabBarLabelStyle: {
@@ -46,7 +47,7 @@ export default function TabsLayout() {
             <MaterialCommunityIcons
               name={focused ? 'home-variant' : 'home-variant-outline'}
               size={24}
-              color={focused ? Palette.primary : Palette.textMuted}
+              color={focused ? palette.primary : palette.textMuted}
             />
           ),
         }}
@@ -59,7 +60,7 @@ export default function TabsLayout() {
             <MaterialCommunityIcons
               name="history"
               size={24}
-              color={focused ? Palette.primary : Palette.textMuted}
+              color={focused ? palette.primary : palette.textMuted}
             />
           ),
         }}
@@ -72,7 +73,7 @@ export default function TabsLayout() {
             <MaterialCommunityIcons
               name="chart-bar"
               size={24}
-              color={focused ? Palette.primary : Palette.textMuted}
+              color={focused ? palette.primary : palette.textMuted}
             />
           ),
         }}
@@ -85,7 +86,7 @@ export default function TabsLayout() {
             <MaterialCommunityIcons
               name={focused ? 'account-circle' : 'account-circle-outline'}
               size={24}
-              color={focused ? Palette.primary : Palette.textMuted}
+              color={focused ? palette.primary : palette.textMuted}
             />
           ),
         }}

@@ -27,6 +27,7 @@ import {
 import { useAuth } from '@/context/AuthContext';
 import { useDairy } from '@/context/DairyContext';
 import { useLanguage } from '@/context/LanguageContext';
+import { useTheme } from '@/context/ThemeContext';
 import {
   computeMonthlyHeroSummary,
   computeTodayMetrics,
@@ -49,6 +50,7 @@ export default function HomeScreen() {
   const router = useRouter();
   const { isSignedIn, user } = useAuth();
   const { t, format } = useLanguage();
+  const { palette } = useTheme();
   const {
     records,
     profile,
@@ -98,12 +100,12 @@ export default function HomeScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top']}>
+    <SafeAreaView style={[styles.safeArea, { backgroundColor: palette.headerBg }]} edges={['top']}>
       <StatusBar style="light" />
-      <View style={styles.outerWrap}>
+      <View style={[styles.outerWrap, { backgroundColor: palette.background }]}>
         <View style={styles.innerWrap}>
           {/* Top Royal Blue to Sky Fade Header matching reference */}
-          <View style={styles.topHeaderShell}>
+          <View style={[styles.topHeaderShell, { backgroundColor: palette.headerBg }]}>
             <View style={styles.topUtilityBar}>
               <Pressable
                 onPress={() => setMenuOpen(true)}
@@ -175,32 +177,52 @@ export default function HomeScreen() {
               }>
               {/* Dual Today's Milk & Today's Earnings Cards */}
               <View style={styles.todayRow}>
-                <View style={[styles.todayMilkCard, CardShadow]}>
+                <View
+                  style={[
+                    styles.todayMilkCard,
+                    {
+                      backgroundColor: palette.successTint,
+                      borderColor: palette.successBorder,
+                    },
+                    CardShadow,
+                  ]}>
                   <View style={styles.todayIconCircleGreen}>
                     <MaterialCommunityIcons
                       name="pail-outline"
                       size={24}
-                      color={Palette.success}
+                      color={palette.success}
                     />
                   </View>
-                  <Text style={styles.todayLabel}>{t.home.todaysMilk}</Text>
+                  <Text style={[styles.todayLabel, { color: palette.textSecondary }]}>
+                    {t.home.todaysMilk}
+                  </Text>
                   <Text
-                    style={styles.todayMilkValue}
+                    style={[styles.todayMilkValue, { color: palette.success }]}
                     numberOfLines={1}
                     adjustsFontSizeToFit>
                     {formatLiters(todayMetrics.totalLiters)}
                   </Text>
                 </View>
 
-                <View style={[styles.todayEarningsCard, CardShadow]}>
+                <View
+                  style={[
+                    styles.todayEarningsCard,
+                    {
+                      backgroundColor: palette.primaryTint,
+                      borderColor: palette.primaryTintBorder,
+                    },
+                    CardShadow,
+                  ]}>
                   <View style={styles.todayIconCircleBlue}>
-                    <Text style={styles.currencyGlyph}>
+                    <Text style={[styles.currencyGlyph, { color: palette.primary }]}>
                       {profile.currencySymbol}
                     </Text>
                   </View>
-                  <Text style={styles.todayLabel}>{t.home.todaysEarnings}</Text>
+                  <Text style={[styles.todayLabel, { color: palette.textSecondary }]}>
+                    {t.home.todaysEarnings}
+                  </Text>
                   <Text
-                    style={styles.todayEarningsValue}
+                    style={[styles.todayEarningsValue, { color: palette.primaryDark }]}
                     numberOfLines={1}
                     adjustsFontSizeToFit>
                     {formatCurrency(todayMetrics.totalEarnings, profile.currencySymbol)}
@@ -242,17 +264,21 @@ export default function HomeScreen() {
 
               {/* Recent Records */}
               <View style={styles.sectionHeader}>
-                <Text style={styles.sectionTitle}>{t.home.recentRecords}</Text>
+                <Text style={[styles.sectionTitle, { color: palette.textPrimary }]}>
+                  {t.home.recentRecords}
+                </Text>
                 <Pressable
                   onPress={() => router.push('/(tabs)/history')}
                   accessibilityRole="button"
                   hitSlop={8}
                   style={styles.viewAllBtn}>
-                  <Text style={styles.viewAllText}>{t.home.viewAll}</Text>
+                  <Text style={[styles.viewAllText, { color: palette.primary }]}>
+                    {t.home.viewAll}
+                  </Text>
                   <MaterialCommunityIcons
                     name="arrow-right"
                     size={16}
-                    color={Palette.primary}
+                    color={palette.primary}
                   />
                 </Pressable>
               </View>
@@ -322,18 +348,25 @@ export default function HomeScreen() {
               </View>
 
               {/* Monthly Summary Card */}
-              <View style={[styles.monthlyCard, CardShadow]}>
+              <View
+                style={[
+                  styles.monthlyCard,
+                  { backgroundColor: palette.surface, borderColor: palette.border },
+                  CardShadow,
+                ]}>
                 <View style={styles.monthlyHeader}>
                   <View style={styles.monthlyTitleRow}>
-                    <View style={styles.monthlyIconWrap}>
+                    <View style={[styles.monthlyIconWrap, { backgroundColor: palette.primaryTint }]}>
                       <MaterialCommunityIcons
                         name="chart-box-outline"
                         size={18}
-                        color={Palette.primary}
+                        color={palette.primary}
                       />
                     </View>
-                    <Text style={styles.monthlyTitle}>{t.home.monthlySummary}</Text>
-                    <Text style={styles.monthlyPeriodTag}>
+                    <Text style={[styles.monthlyTitle, { color: palette.textPrimary }]}>
+                      {t.home.monthlySummary}
+                    </Text>
+                    <Text style={[styles.monthlyPeriodTag, { color: palette.textMuted }]}>
                       {monthlySummary.monthLabel}
                     </Text>
                   </View>

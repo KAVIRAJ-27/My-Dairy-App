@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Palette, Radii, Spacing, Typography } from '@/constants/theme';
+import { useTheme } from '@/context/ThemeContext';
 
 export interface ChartSeries {
   label: string;
@@ -29,6 +30,7 @@ export function TrendLineChart({
 }: TrendLineChartProps) {
   const [plotWidth, setPlotWidth] = useState(0);
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
+  const { palette } = useTheme();
 
   const count = labels.length;
   const horizontalPad = 14;
@@ -94,12 +96,21 @@ export function TrendLineChart({
   return (
     <View style={styles.wrapper}>
       {selectedIdx !== null && selectedIdx < count ? (
-        <View style={styles.tooltipPill}>
-          <Text style={styles.tooltipLabel}>{labels[selectedIdx]}:</Text>
+        <View
+          style={[
+            styles.tooltipPill,
+            {
+              backgroundColor: palette.primaryTint,
+              borderColor: palette.primaryTintBorder,
+            },
+          ]}>
+          <Text style={[styles.tooltipLabel, { color: palette.primaryDark }]}>
+            {labels[selectedIdx]}:
+          </Text>
           {series.map((s) => (
             <View key={s.label} style={styles.tooltipMetric}>
               <View style={[styles.tooltipDot, { backgroundColor: s.color }]} />
-              <Text style={styles.tooltipText}>
+              <Text style={[styles.tooltipText, { color: palette.textPrimary }]}>
                 {s.label} {valueFormatter(s.data[selectedIdx] ?? 0)}
               </Text>
             </View>
@@ -110,7 +121,7 @@ export function TrendLineChart({
       <View style={styles.chartBody}>
         <View style={[styles.yAxisCol, { height: plotHeight }]}>
           {yTicks.map((tick, idx) => (
-            <Text key={idx} style={styles.axisText}>
+            <Text key={idx} style={[styles.axisText, { color: palette.textMuted }]}>
               {yAxisFormatter(tick)}
             </Text>
           ))}
@@ -130,7 +141,10 @@ export function TrendLineChart({
               key={idx}
               style={[
                 styles.gridLine,
-                { top: verticalPad + ratio * (plotHeight - verticalPad * 2) },
+                {
+                  top: verticalPad + ratio * (plotHeight - verticalPad * 2),
+                  backgroundColor: palette.border,
+                },
               ]}
             />
           ))}
@@ -215,7 +229,7 @@ export function TrendLineChart({
                         width: size,
                         height: size,
                         borderRadius: size / 2,
-                        backgroundColor: isActive ? s.color : Palette.white,
+                        backgroundColor: isActive ? s.color : palette.surface,
                         borderWidth: 2.2,
                         borderColor: s.color,
                       }}
@@ -236,7 +250,8 @@ export function TrendLineChart({
               key={`${label}-${idx}`}
               style={[
                 styles.xAxisLabel,
-                selectedIdx === idx && styles.xAxisLabelActive,
+                { color: palette.textMuted },
+                selectedIdx === idx && { color: palette.primaryDark, fontWeight: '700' },
               ]}
               numberOfLines={1}>
               {label}

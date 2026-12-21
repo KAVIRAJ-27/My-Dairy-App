@@ -24,10 +24,12 @@ import {
   Spacing,
   TouchTargets,
   Typography,
+  type ThemeMode,
 } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { useDairy } from '@/context/DairyContext';
 import { useLanguage } from '@/context/LanguageContext';
+import { useTheme } from '@/context/ThemeContext';
 import { getLocalizedMilkType } from '@/i18n';
 import type { FarmerProfile, MilkType } from '@/types/dairy';
 
@@ -162,7 +164,7 @@ function ProfileForm({ profile, onSaveProfile }: ProfileFormProps) {
   );
 }
 
-type ActiveSheet = null | 'account' | 'about' | 'help' | 'language';
+type ActiveSheet = null | 'account' | 'about' | 'help' | 'language' | 'appearance';
 
 export default function ProfileScreen() {
   const router = useRouter();
@@ -174,6 +176,7 @@ export default function ProfileScreen() {
     t,
     format,
   } = useLanguage();
+  const { themeMode, setThemeMode, palette } = useTheme();
   const {
     isSignedIn,
     user,
@@ -258,14 +261,20 @@ export default function ProfileScreen() {
   return (
     <ScreenContainer
       header={
-        <View style={styles.whiteHeader}>
+        <View
+          style={[
+            styles.whiteHeader,
+            { backgroundColor: palette.surface, borderBottomColor: palette.border },
+          ]}>
           <View style={styles.headerTitleGroup}>
             <MaterialCommunityIcons
               name="cog-outline"
               size={22}
-              color={Palette.primary}
+              color={palette.primary}
             />
-            <Text style={styles.headerTitle}>{t.profile.headerTitle}</Text>
+            <Text style={[styles.headerTitle, { color: palette.textPrimary }]}>
+              {t.profile.headerTitle}
+            </Text>
           </View>
         </View>
       }>
@@ -280,10 +289,15 @@ export default function ProfileScreen() {
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}>
           {/* Hero Farmer / Google Account Card matching reference */}
-          <View style={[styles.profileHeroCard, CardShadow]}>
-            <View style={styles.cardTopAccent} />
+          <View
+            style={[
+              styles.profileHeroCard,
+              { backgroundColor: palette.surface, borderColor: palette.border },
+              CardShadow,
+            ]}>
+            <View style={[styles.cardTopAccent, { backgroundColor: palette.primaryTint }]} />
             <View style={styles.profileRow}>
-              <View style={styles.avatarRing}>
+              <View style={[styles.avatarRing, { borderColor: palette.primaryTintBorder }]}>
                 {user?.avatarUrl ? (
                   <Image
                     source={{ uri: user.avatarUrl }}
@@ -291,32 +305,32 @@ export default function ProfileScreen() {
                     contentFit="cover"
                   />
                 ) : (
-                  <View style={styles.avatarFallback}>
+                  <View style={[styles.avatarFallback, { backgroundColor: palette.primaryTint }]}>
                     <MaterialCommunityIcons
                       name="account"
                       size={34}
-                      color={Palette.primary}
+                      color={palette.primary}
                     />
                   </View>
                 )}
               </View>
 
               <View style={styles.profileTextCol}>
-                <Text style={styles.farmerName} numberOfLines={1}>
+                <Text style={[styles.farmerName, { color: palette.textPrimary }]} numberOfLines={1}>
                   {displayName}
                 </Text>
                 <View style={styles.googleRow}>
                   <MaterialCommunityIcons
                     name={isSignedIn ? 'google' : 'account-outline'}
                     size={15}
-                    color={isSignedIn ? '#DB4437' : Palette.textMuted}
+                    color={isSignedIn ? '#DB4437' : palette.textMuted}
                   />
-                  <Text style={styles.farmerEmail} numberOfLines={1}>
+                  <Text style={[styles.farmerEmail, { color: palette.textSecondary }]} numberOfLines={1}>
                     {displayEmail}
                   </Text>
                 </View>
                 {farmerMetaText ? (
-                  <Text style={styles.farmerMeta} numberOfLines={1}>
+                  <Text style={[styles.farmerMeta, { color: palette.textMuted }]} numberOfLines={1}>
                     {farmerMetaText}
                   </Text>
                 ) : null}
@@ -413,45 +427,50 @@ export default function ProfileScreen() {
           </View>
 
           {/* Settings Navigation Card matching reference */}
-          <View style={[styles.menuCard, CardShadow]}>
+          <View
+            style={[
+              styles.menuCard,
+              { backgroundColor: palette.surface, borderColor: palette.border },
+              CardShadow,
+            ]}>
             <Pressable
               onPress={() => router.push('/(tabs)/history')}
               accessibilityRole="button"
-              style={({ pressed }) => [styles.menuRow, pressed && styles.menuRowPressed]}>
-              <View style={[styles.menuIconWrap, { backgroundColor: Palette.primaryTint }]}>
+              style={({ pressed }) => [styles.menuRow, pressed && { backgroundColor: palette.surfaceMuted }]}>
+              <View style={[styles.menuIconWrap, { backgroundColor: palette.primaryTint }]}>
                 <MaterialCommunityIcons
                   name="file-document-outline"
                   size={20}
-                  color={Palette.primary}
+                  color={palette.primary}
                 />
               </View>
-              <Text style={styles.menuLabel}>{t.profile.myRecords}</Text>
-              <Text style={styles.menuBadge}>{dashboard.totalBills}</Text>
+              <Text style={[styles.menuLabel, { color: palette.textPrimary }]}>{t.profile.myRecords}</Text>
+              <Text style={[styles.menuBadge, { backgroundColor: palette.primaryTint, color: palette.primary }]}>{dashboard.totalBills}</Text>
               <MaterialCommunityIcons
                 name="chevron-right"
                 size={20}
-                color={Palette.primary}
+                color={palette.primary}
               />
             </Pressable>
 
-            <View style={styles.menuDivider} />
+            <View style={[styles.menuDivider, { backgroundColor: palette.border }]} />
 
             <Pressable
               onPress={() => router.push('/export-records')}
               accessibilityRole="button"
-              style={({ pressed }) => [styles.menuRow, pressed && styles.menuRowPressed]}>
-              <View style={[styles.menuIconWrap, { backgroundColor: Palette.successTint }]}>
+              style={({ pressed }) => [styles.menuRow, pressed && { backgroundColor: palette.surfaceMuted }]}>
+              <View style={[styles.menuIconWrap, { backgroundColor: palette.successTint }]}>
                 <MaterialCommunityIcons
                   name="tray-arrow-down"
                   size={20}
-                  color={Palette.success}
+                  color={palette.success}
                 />
               </View>
-              <Text style={styles.menuLabel}>{t.profile.exportData}</Text>
+              <Text style={[styles.menuLabel, { color: palette.textPrimary }]}>{t.profile.exportData}</Text>
               <MaterialCommunityIcons
                 name="chevron-right"
                 size={20}
-                color={Palette.primary}
+                color={palette.primary}
               />
             </Pressable>
 
@@ -482,20 +501,59 @@ export default function ProfileScreen() {
               onPress={() => setActiveSheet('language')}
               accessibilityRole="button"
               accessibilityLabel={t.profile.language}
-              style={({ pressed }) => [styles.menuRow, pressed && styles.menuRowPressed]}>
-              <View style={[styles.menuIconWrap, { backgroundColor: Palette.primaryTint }]}>
+              style={({ pressed }) => [styles.menuRow, pressed && { backgroundColor: palette.surfaceMuted }]}>
+              <View style={[styles.menuIconWrap, { backgroundColor: palette.primaryTint }]}>
                 <MaterialCommunityIcons
                   name="translate"
                   size={20}
-                  color={Palette.primary}
+                  color={palette.primary}
                 />
               </View>
-              <Text style={styles.menuLabel}>{t.profile.language}</Text>
-              <Text style={styles.languagePill}>{languageOption.nativeLabel}</Text>
+              <Text style={[styles.menuLabel, { color: palette.textPrimary }]}>
+                {t.profile.language}
+              </Text>
+              <Text
+                style={[
+                  styles.languagePill,
+                  { backgroundColor: palette.primaryTint, color: palette.primaryDark },
+                ]}>
+                {languageOption.nativeLabel}
+              </Text>
               <MaterialCommunityIcons
                 name="chevron-right"
                 size={20}
-                color={Palette.primary}
+                color={palette.primary}
+              />
+            </Pressable>
+
+            <View style={[styles.menuDivider, { backgroundColor: palette.border }]} />
+
+            <Pressable
+              onPress={() => setActiveSheet('appearance')}
+              accessibilityRole="button"
+              accessibilityLabel={t.profile.appearance}
+              style={({ pressed }) => [styles.menuRow, pressed && { backgroundColor: palette.surfaceMuted }]}>
+              <View style={[styles.menuIconWrap, { backgroundColor: palette.primaryTint }]}>
+                <MaterialCommunityIcons
+                  name={themeMode === 'dark' ? 'weather-night' : themeMode === 'light' ? 'white-balance-sunny' : 'theme-light-dark'}
+                  size={20}
+                  color={palette.primary}
+                />
+              </View>
+              <Text style={[styles.menuLabel, { color: palette.textPrimary }]}>
+                {t.profile.appearance}
+              </Text>
+              <Text
+                style={[
+                  styles.languagePill,
+                  { backgroundColor: palette.primaryTint, color: palette.primaryDark },
+                ]}>
+                {t.profile.themeModes[themeMode]}
+              </Text>
+              <MaterialCommunityIcons
+                name="chevron-right"
+                size={20}
+                color={palette.primary}
               />
             </Pressable>
 
@@ -724,6 +782,89 @@ export default function ProfileScreen() {
                         name="circle-outline"
                         size={20}
                         color={Palette.borderStrong}
+                      />
+                    )}
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <AppButton
+              label={t.common.close}
+              variant="outline"
+              onPress={() => setActiveSheet(null)}
+            />
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* Appearance / Theme Selection Modal */}
+      <Modal
+        visible={activeSheet === 'appearance'}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setActiveSheet(null)}>
+        <Pressable
+          style={styles.infoModalBackdrop}
+          onPress={() => setActiveSheet(null)}>
+          <Pressable
+            style={[
+              styles.infoModalCard,
+              { backgroundColor: palette.surface },
+              CardShadow,
+            ]}
+            onPress={() => {}}>
+            <View style={styles.infoModalHeader}>
+              <MaterialCommunityIcons
+                name="theme-light-dark"
+                size={26}
+                color={palette.primary}
+              />
+              <Text style={[styles.infoModalTitle, { color: palette.textPrimary }]}>
+                {t.profile.appearance}
+              </Text>
+            </View>
+
+            <View style={styles.languageOptionsList}>
+              {(['system', 'light', 'dark'] as ThemeMode[]).map((modeOpt) => {
+                const active = themeMode === modeOpt;
+                return (
+                  <Pressable
+                    key={modeOpt}
+                    onPress={() => {
+                      void setThemeMode(modeOpt);
+                      setActiveSheet(null);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                    style={({ pressed }) => [
+                      styles.languageOptionCard,
+                      {
+                        backgroundColor: active ? palette.primaryTint : palette.surface,
+                        borderColor: active ? palette.primary : palette.borderStrong,
+                      },
+                      pressed && styles.pressed,
+                    ]}>
+                    <View style={styles.languageOptionTextWrap}>
+                      <Text
+                        style={[
+                          styles.languageOptionNative,
+                          { color: active ? palette.primaryDark : palette.textPrimary },
+                        ]}>
+                        {t.profile.themeModes[modeOpt]}
+                      </Text>
+                    </View>
+                    {active ? (
+                      <MaterialCommunityIcons
+                        name="check-circle"
+                        size={20}
+                        color={palette.success}
+                      />
+                    ) : (
+                      <MaterialCommunityIcons
+                        name="circle-outline"
+                        size={20}
+                        color={palette.borderStrong}
                       />
                     )}
                   </Pressable>

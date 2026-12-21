@@ -16,6 +16,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { CardShadow, MaxContentWidth, Palette, Radii, Spacing, TouchTargets, Typography } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { useLanguage } from '@/context/LanguageContext';
+import { useTheme } from '@/context/ThemeContext';
 
 const PASTURE_IMAGE = require('../../assets/images/welcome-pasture.jpg');
 const DROP_LOGO_IMAGE = require('../../assets/images/dairy-drop-logo.jpg');
@@ -23,6 +24,7 @@ const DROP_LOGO_IMAGE = require('../../assets/images/dairy-drop-logo.jpg');
 export default function WelcomeScreen() {
   const router = useRouter();
   const { t, format } = useLanguage();
+  const { palette, isDark } = useTheme();
   const {
     isRestoring,
     supabaseConfig,
@@ -42,15 +44,25 @@ export default function WelcomeScreen() {
   };
 
   return (
-    <View style={styles.root}>
-      <StatusBar style="dark" />
+    <View style={[styles.root, { backgroundColor: palette.background }]}>
+      <StatusBar style={isDark ? 'light' : 'dark'} />
       <Image
         source={PASTURE_IMAGE}
         style={styles.backgroundImage}
         contentFit="cover"
         contentPosition="bottom"
       />
-      <View pointerEvents="none" style={styles.topSkyWash} />
+      <View
+        pointerEvents="none"
+        style={[
+          styles.topSkyWash,
+          {
+            backgroundColor: isDark
+              ? 'rgba(11, 18, 32, 0.72)'
+              : 'rgba(240, 247, 255, 0.55)',
+          },
+        ]}
+      />
 
       <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
         <ScrollView
@@ -67,8 +79,12 @@ export default function WelcomeScreen() {
                 />
               </View>
 
-              <Text style={styles.appName}>{t.welcome.appName}</Text>
-              <Text style={styles.subtitle}>{t.welcome.subtitle}</Text>
+              <Text style={[styles.appName, { color: isDark ? palette.white : '#0D2B5B' }]}>
+                {t.welcome.appName}
+              </Text>
+              <Text style={[styles.subtitle, { color: isDark ? '#E2E8F0' : '#1E3A5F' }]}>
+                {t.welcome.subtitle}
+              </Text>
             </View>
 
             {/* Auth Feedback / Alerts (shown only when needed) */}

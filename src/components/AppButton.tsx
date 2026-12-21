@@ -16,6 +16,7 @@ import {
   TouchTargets,
   Typography,
 } from '@/constants/theme';
+import { useTheme } from '@/context/ThemeContext';
 
 export type AppButtonVariant =
   | 'primary'
@@ -48,30 +49,46 @@ export function AppButton({
   style,
   testID,
 }: AppButtonProps) {
+  const { palette } = useTheme();
   const isDisabled = disabled || loading;
 
   const containerStyle = [
     styles.base,
-    variant === 'primary' && styles.primary,
-    variant === 'secondary' && styles.secondary,
-    variant === 'success' && styles.success,
-    variant === 'outline' && styles.outline,
-    variant === 'danger' && styles.danger,
-    variant === 'white' && [styles.whiteBtn, CardShadow],
+    variant === 'primary' && { backgroundColor: palette.primary },
+    variant === 'secondary' && {
+      backgroundColor: palette.primaryTint,
+      borderWidth: 1,
+      borderColor: palette.primaryTintBorder,
+    },
+    variant === 'success' && { backgroundColor: palette.success },
+    variant === 'outline' && {
+      backgroundColor: palette.surface,
+      borderWidth: 1.5,
+      borderColor: palette.primary,
+    },
+    variant === 'danger' && { backgroundColor: palette.danger },
+    variant === 'white' && [
+      {
+        backgroundColor: palette.surface,
+        borderWidth: 1,
+        borderColor: palette.border,
+      },
+      CardShadow,
+    ],
     isDisabled && styles.disabled,
     style,
   ];
 
   const textColor =
     variant === 'outline'
-      ? Palette.primary
+      ? palette.primary
       : variant === 'secondary'
-        ? Palette.primaryDark
+        ? palette.primaryDark
         : variant === 'white'
-          ? Palette.textPrimary
-          : Palette.white;
+          ? palette.textPrimary
+          : palette.white;
 
-  const iconColor = variant === 'white' ? Palette.primary : textColor;
+  const iconColor = variant === 'white' ? palette.primary : textColor;
 
   return (
     <Pressable

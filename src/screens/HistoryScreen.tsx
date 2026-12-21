@@ -27,6 +27,7 @@ import {
 import { useAuth } from '@/context/AuthContext';
 import { useDairy } from '@/context/DairyContext';
 import { useLanguage } from '@/context/LanguageContext';
+import { useTheme } from '@/context/ThemeContext';
 import {
   formatCurrency,
   formatLiters,
@@ -51,6 +52,7 @@ export default function HistoryScreen() {
   const router = useRouter();
   const { isSignedIn } = useAuth();
   const { t, format } = useLanguage();
+  const { palette } = useTheme();
   const {
     records,
     profile,
@@ -273,7 +275,14 @@ export default function HistoryScreen() {
       ) : (
         <View style={styles.container}>
           {/* Daily / Monthly / Yearly Segmented Tabs matching reference */}
-          <View style={styles.segmentedBar}>
+          <View
+            style={[
+              styles.segmentedBar,
+              {
+                backgroundColor: palette.surface,
+                borderBottomColor: palette.border,
+              },
+            ]}>
             {GRANULARITY_TABS.map((tab) => {
               const active = granularity === tab;
               return (
@@ -288,6 +297,7 @@ export default function HistoryScreen() {
                   <Text
                     style={[
                       styles.segmentTabText,
+                      { color: active ? palette.primaryDark : palette.textSecondary },
                       active && styles.segmentTabTextActive,
                     ]}
                     numberOfLines={1}
@@ -295,7 +305,14 @@ export default function HistoryScreen() {
                     minimumFontScale={0.82}>
                     {t.history.tabs[tab]}
                   </Text>
-                  {active ? <View style={styles.segmentIndicator} /> : null}
+                  {active ? (
+                    <View
+                      style={[
+                        styles.segmentIndicator,
+                        { backgroundColor: palette.primary },
+                      ]}
+                    />
+                  ) : null}
                 </Pressable>
               );
             })}
@@ -310,15 +327,20 @@ export default function HistoryScreen() {
               <RefreshControl
                 refreshing={refreshing}
                 onRefresh={() => void handleRefresh()}
-                colors={[Palette.primary]}
-                tintColor={Palette.primary}
+                colors={[palette.primary]}
+                tintColor={palette.primary}
               />
             }
             ListHeaderComponent={
               <View style={styles.listHeaderWrap}>
                 {/* Date Navigator Card */}
                 {records.length > 0 ? (
-                  <View style={[styles.dateNavigatorCard, CardShadow]}>
+                  <View
+                    style={[
+                      styles.dateNavigatorCard,
+                      { backgroundColor: palette.surface, borderColor: palette.border },
+                      CardShadow,
+                    ]}>
                     <Pressable
                       onPress={handleStepOlder}
                       disabled={!canGoOlder}

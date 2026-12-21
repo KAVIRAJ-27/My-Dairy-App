@@ -30,6 +30,7 @@ import {
 import { useAuth } from '@/context/AuthContext';
 import { useDairy } from '@/context/DairyContext';
 import { useLanguage } from '@/context/LanguageContext';
+import { useTheme } from '@/context/ThemeContext';
 import { getLocalizedMilkType, getLocalizedShift } from '@/i18n';
 import { formatCurrency, formatShortDate } from '@/services/analytics';
 import { getMilkRecordById } from '@/services/database';
@@ -248,6 +249,7 @@ function ReviewBillForm({
   const router = useRouter();
   const { isSignedIn, user, supabaseConfig } = useAuth();
   const { t, format } = useLanguage();
+  const { palette } = useTheme();
   const today = getTodayIso();
   const extraction = scanDraft?.extraction ?? null;
   const isOcrMode = Boolean(scanDraft);
@@ -818,7 +820,12 @@ function ReviewBillForm({
 
         {/* Structured Details Card (when not actively editing inputs) */}
         {!isEditing ? (
-          <View style={[styles.summarySheetCard, CardShadow]}>
+          <View
+            style={[
+              styles.summarySheetCard,
+              { backgroundColor: palette.surface, borderColor: palette.border },
+              CardShadow,
+            ]}>
             <View style={styles.summaryGroup}>
               <SummaryFieldRow
                 label={t.review.farmerId}

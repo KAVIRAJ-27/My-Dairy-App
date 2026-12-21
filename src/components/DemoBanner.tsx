@@ -4,6 +4,7 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { Palette, Radii, Spacing, Typography } from '@/constants/theme';
 import { useLanguage } from '@/context/LanguageContext';
+import { useTheme } from '@/context/ThemeContext';
 
 interface DemoBannerProps {
   title?: string;
@@ -17,6 +18,7 @@ export function DemoBanner({
   tone = 'info',
 }: DemoBannerProps) {
   const { t } = useLanguage();
+  const { palette } = useTheme();
   const isWarning = tone === 'warning';
   const resolvedTitle = title ?? t.review.cloudSyncNoticeTitle;
 
@@ -24,23 +26,33 @@ export function DemoBanner({
     <View
       style={[
         styles.banner,
-        isWarning ? styles.warningBanner : styles.infoBanner,
+        isWarning
+          ? {
+              backgroundColor: palette.warningTint,
+              borderColor: palette.warningBorder,
+            }
+          : {
+              backgroundColor: palette.primaryTint,
+              borderColor: palette.primaryTintBorder,
+            },
       ]}>
       <MaterialCommunityIcons
         name={isWarning ? 'information-outline' : 'flask-outline'}
         size={20}
-        color={isWarning ? Palette.warning : Palette.primary}
+        color={isWarning ? palette.warning : palette.primary}
         style={styles.icon}
       />
       <View style={styles.textWrap}>
         <Text
           style={[
             styles.title,
-            { color: isWarning ? Palette.warning : Palette.primaryDark },
+            { color: isWarning ? palette.warning : palette.primaryDark },
           ]}>
           {resolvedTitle}
         </Text>
-        <Text style={styles.message}>{message}</Text>
+        <Text style={[styles.message, { color: palette.textSecondary }]}>
+          {message}
+        </Text>
       </View>
     </View>
   );

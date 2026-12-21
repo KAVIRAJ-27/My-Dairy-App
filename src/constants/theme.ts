@@ -1,12 +1,53 @@
 import { Dimensions, Platform } from 'react-native';
 
-export const Palette = {
+export type ThemeMode = 'system' | 'light' | 'dark';
+export type ResolvedColorScheme = 'light' | 'dark';
+
+export interface ColorPalette {
+  // Primary Blue System
+  primary: string;
+  primaryDark: string;
+  primaryLight: string;
+  primaryTint: string;
+  primaryTintBorder: string;
+  headerBg: string;
+
+  // Surfaces & Backgrounds
+  background: string;
+  surface: string;
+  surfaceMuted: string;
+
+  // Soft Green (Sync, Milk & Earnings)
+  success: string;
+  successLight: string;
+  successTint: string;
+  successBorder: string;
+
+  // Semantic Accents
+  warning: string;
+  warningTint: string;
+  warningBorder: string;
+  danger: string;
+  dangerTint: string;
+  dangerBorder: string;
+
+  // Text & Borders
+  textPrimary: string;
+  textSecondary: string;
+  textMuted: string;
+  border: string;
+  borderStrong: string;
+  white: string;
+}
+
+export const LightPalette: ColorPalette = {
   // Primary Blue System
   primary: '#1769C4',
   primaryDark: '#0F4C97',
   primaryLight: '#2A85E8',
   primaryTint: '#E8F2FE',
   primaryTintBorder: '#C5DDFC',
+  headerBg: '#1769C4',
 
   // Surfaces & Backgrounds
   background: '#F3F7FC',
@@ -34,7 +75,55 @@ export const Palette = {
   border: '#E1EAF5',
   borderStrong: '#C7D7EC',
   white: '#FFFFFF',
-} as const;
+};
+
+export const DarkPalette: ColorPalette = {
+  // Primary Blue System
+  primary: '#3B82F6',
+  primaryDark: '#93C5FD',
+  primaryLight: '#60A5FA',
+  primaryTint: '#162844',
+  primaryTintBorder: '#264470',
+  headerBg: '#0F213F',
+
+  // Surfaces & Backgrounds
+  background: '#0B1220',
+  surface: '#131D31',
+  surfaceMuted: '#1A2740',
+
+  // Soft Green (Sync, Milk & Earnings)
+  success: '#34D399',
+  successLight: '#10B981',
+  successTint: '#0E2E24',
+  successBorder: '#1C5743',
+
+  // Semantic Accents
+  warning: '#FBBF24',
+  warningTint: '#33250C',
+  warningBorder: '#6B4C13',
+  danger: '#F87171',
+  dangerTint: '#35171A',
+  dangerBorder: '#6B282E',
+
+  // Text & Borders
+  textPrimary: '#F1F5F9',
+  textSecondary: '#CBD5E1',
+  textMuted: '#94A3B8',
+  border: '#24344D',
+  borderStrong: '#334868',
+  white: '#FFFFFF',
+};
+
+/** Default light palette kept for static StyleSheet definitions and legacy references. */
+export const Palette = LightPalette;
+
+export function getPaletteForScheme(scheme: ResolvedColorScheme): ColorPalette {
+  return scheme === 'dark' ? DarkPalette : LightPalette;
+}
+
+export function isSupportedThemeMode(value: unknown): value is ThemeMode {
+  return value === 'system' || value === 'light' || value === 'dark';
+}
 
 export const Spacing = {
   xs: 4,

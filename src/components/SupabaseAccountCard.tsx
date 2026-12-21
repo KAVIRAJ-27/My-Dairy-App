@@ -9,6 +9,7 @@ import { CardShadow, Palette, Radii, Spacing, Typography } from '@/constants/the
 import { useAuth } from '@/context/AuthContext';
 import { useDairy } from '@/context/DairyContext';
 import { useLanguage } from '@/context/LanguageContext';
+import { useTheme } from '@/context/ThemeContext';
 import { buildLocalizedSyncMessage } from '@/services/syncService';
 
 interface SupabaseAccountCardProps {
@@ -23,6 +24,7 @@ export function SupabaseAccountCard({
   signedInActionLabel,
 }: SupabaseAccountCardProps) {
   const { t, format } = useLanguage();
+  const { palette } = useTheme();
   const {
     isRestoring,
     supabaseConfig,
@@ -66,10 +68,17 @@ export function SupabaseAccountCard({
 
   if (isRestoring) {
     return (
-      <View style={[styles.card, CardShadow]}>
+      <View
+        style={[
+          styles.card,
+          { backgroundColor: palette.surface, borderColor: palette.border },
+          CardShadow,
+        ]}>
         <View style={styles.restoringRow}>
-          <ActivityIndicator size="small" color={Palette.primary} />
-          <Text style={styles.restoringText}>{t.auth.restoringSession}</Text>
+          <ActivityIndicator size="small" color={palette.primary} />
+          <Text style={[styles.restoringText, { color: palette.textSecondary }]}>
+            {t.auth.restoringSession}
+          </Text>
         </View>
       </View>
     );
@@ -81,19 +90,26 @@ export function SupabaseAccountCard({
     : cloudSync.lastMessage;
 
   return (
-    <View style={[styles.card, CardShadow]}>
+    <View
+      style={[
+        styles.card,
+        { backgroundColor: palette.surface, borderColor: palette.border },
+        CardShadow,
+      ]}>
       <View style={styles.headerRow}>
         <View style={styles.headerLeft}>
-          <View style={styles.cloudBadge}>
+          <View style={[styles.cloudBadge, { backgroundColor: palette.primaryTint }]}>
             <MaterialCommunityIcons
               name={isSignedIn ? 'cloud-check-outline' : 'cloud-outline'}
               size={22}
-              color={isSignedIn ? Palette.success : Palette.primary}
+              color={isSignedIn ? palette.success : palette.primary}
             />
           </View>
           <View style={styles.headerText}>
-            <Text style={styles.cardTitle}>{t.auth.cloudAccountTitle}</Text>
-            <Text style={styles.cardSubtitle}>
+            <Text style={[styles.cardTitle, { color: palette.textPrimary }]}>
+              {t.auth.cloudAccountTitle}
+            </Text>
+            <Text style={[styles.cardSubtitle, { color: palette.textSecondary }]}>
               {isSignedIn
                 ? t.auth.cloudSubtitleSignedIn
                 : t.auth.cloudSubtitleSignedOut}
@@ -157,7 +173,14 @@ export function SupabaseAccountCard({
 
       {isSignedIn && user ? (
         <>
-          <View style={styles.profileBox}>
+          <View
+            style={[
+              styles.profileBox,
+              {
+                backgroundColor: palette.surfaceMuted,
+                borderColor: palette.border,
+              },
+            ]}>
             {user.avatarUrl ? (
               <Image
                 source={{ uri: user.avatarUrl }}
@@ -165,38 +188,42 @@ export function SupabaseAccountCard({
                 contentFit="cover"
               />
             ) : (
-              <View style={styles.avatarFallback}>
-                <Text style={styles.avatarInitial}>
+              <View style={[styles.avatarFallback, { backgroundColor: palette.primaryTint }]}>
+                <Text style={[styles.avatarInitial, { color: palette.primaryDark }]}>
                   {user.fullName.charAt(0).toUpperCase()}
                 </Text>
               </View>
             )}
             <View style={styles.profileInfo}>
-              <Text style={styles.userName} numberOfLines={1}>
+              <Text style={[styles.userName, { color: palette.textPrimary }]} numberOfLines={1}>
                 {user.fullName}
               </Text>
-              <Text style={styles.userEmail} numberOfLines={1}>
+              <Text style={[styles.userEmail, { color: palette.textSecondary }]} numberOfLines={1}>
                 {user.email}
               </Text>
               <View style={styles.badgesWrap}>
-                <View style={styles.verifiedPill}>
+                <View style={[styles.verifiedPill, { backgroundColor: palette.successTint }]}>
                   <MaterialCommunityIcons
                     name="shield-check-outline"
                     size={13}
-                    color={Palette.success}
+                    color={palette.success}
                   />
-                  <Text style={styles.verifiedPillText}>{t.auth.supabaseAuthenticated}</Text>
+                  <Text style={[styles.verifiedPillText, { color: palette.success }]}>
+                    {t.auth.supabaseAuthenticated}
+                  </Text>
                 </View>
                 {cloudSync.isOnline !== null ? (
                   <View
                     style={
-                      cloudSync.isOnline ? styles.onlinePill : styles.offlinePill
+                      cloudSync.isOnline
+                        ? [styles.onlinePill, { backgroundColor: palette.primaryTint }]
+                        : [styles.offlinePill, { backgroundColor: palette.warningTint }]
                     }>
                     <Text
                       style={
                         cloudSync.isOnline
-                          ? styles.onlinePillText
-                          : styles.offlinePillText
+                          ? [styles.onlinePillText, { color: palette.primaryDark }]
+                          : [styles.offlinePillText, { color: palette.warning }]
                       }>
                       {cloudSync.isOnline ? t.common.online : t.common.offline}
                     </Text>
@@ -206,23 +233,32 @@ export function SupabaseAccountCard({
             </View>
           </View>
 
-          <View style={styles.cloudStatusBox}>
-            <Text style={styles.cloudStatusTitle}>{t.auth.cloudSyncStorageTitle}</Text>
+          <View
+            style={[
+              styles.cloudStatusBox,
+              {
+                backgroundColor: palette.surfaceMuted,
+                borderColor: palette.border,
+              },
+            ]}>
+            <Text style={[styles.cloudStatusTitle, { color: palette.textPrimary }]}>
+              {t.auth.cloudSyncStorageTitle}
+            </Text>
 
             <View style={styles.syncCountsRow}>
-              <View style={[styles.countChip, styles.syncedChip]}>
-                <Text style={styles.syncedChipText}>
+              <View style={[styles.countChip, { backgroundColor: palette.successTint }]}>
+                <Text style={[styles.syncedChipText, { color: palette.success }]}>
                   {format(t.auth.countSynced, { count: dashboard.syncedCount })}
                 </Text>
               </View>
-              <View style={[styles.countChip, styles.pendingChip]}>
-                <Text style={styles.pendingChipText}>
+              <View style={[styles.countChip, { backgroundColor: palette.warningTint }]}>
+                <Text style={[styles.pendingChipText, { color: palette.warning }]}>
                   {format(t.auth.countPending, { count: dashboard.pendingSyncCount })}
                 </Text>
               </View>
               {dashboard.failedSyncCount > 0 ? (
-                <View style={[styles.countChip, styles.failedChip]}>
-                  <Text style={styles.failedChipText}>
+                <View style={[styles.countChip, { backgroundColor: palette.dangerTint }]}>
+                  <Text style={[styles.failedChipText, { color: palette.danger }]}>
                     {format(t.auth.countFailed, { count: dashboard.failedSyncCount })}
                   </Text>
                 </View>
@@ -230,17 +266,21 @@ export function SupabaseAccountCard({
             </View>
 
             {cloudSync.lastError ? (
-              <Text style={styles.syncErrorText}>{cloudSync.lastError}</Text>
+              <Text style={[styles.syncErrorText, { color: palette.danger }]}>
+                {cloudSync.lastError}
+              </Text>
             ) : localizedLastSyncMessage ? (
-              <Text style={styles.syncMessageText}>{localizedLastSyncMessage}</Text>
+              <Text style={[styles.syncMessageText, { color: palette.textSecondary }]}>
+                {localizedLastSyncMessage}
+              </Text>
             ) : (
-              <Text style={styles.helperText}>
+              <Text style={[styles.helperText, { color: palette.textSecondary }]}>
                 {t.auth.cloudDefaultHelper}
               </Text>
             )}
 
             {!compact ? (
-              <Text style={styles.uuidText} selectable>
+              <Text style={[styles.uuidText, { color: palette.textMuted }]} selectable>
                 {format(t.auth.farmerUserId, { id: user.id })}
               </Text>
             ) : null}

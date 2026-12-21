@@ -2,19 +2,20 @@ import { Redirect } from 'expo-router';
 import React from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
-import { Palette } from '@/constants/theme';
 import { useLanguage } from '@/context/LanguageContext';
+import { useTheme } from '@/context/ThemeContext';
 import WelcomeScreen from '@/screens/WelcomeScreen';
 
 export default function EntryScreen() {
   const { isLanguageLoaded, hasSelectedLanguage } = useLanguage();
+  const { palette } = useTheme();
 
   // Hold a clean branded loading surface until stored language preference resolves,
   // preventing any default-language or login screen flicker on startup.
   if (!isLanguageLoaded) {
     return (
-      <View style={styles.loadingGate}>
-        <ActivityIndicator size="large" color={Palette.primary} />
+      <View style={[styles.loadingGate, { backgroundColor: palette.primaryTint }]}>
+        <ActivityIndicator size="large" color={palette.primary} />
       </View>
     );
   }
@@ -29,7 +30,6 @@ export default function EntryScreen() {
 const styles = StyleSheet.create({
   loadingGate: {
     flex: 1,
-    backgroundColor: Palette.primaryTint,
     alignItems: 'center',
     justifyContent: 'center',
   },

@@ -4,6 +4,7 @@ import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-na
 
 import { CardShadow, Palette, Radii, Spacing, Typography } from '@/constants/theme';
 import type { MaterialIconName } from '@/components/AppButton';
+import { useTheme } from '@/context/ThemeContext';
 
 interface SummaryCardProps {
   title: string;
@@ -22,40 +23,54 @@ export function SummaryCard({
   tone = 'blue',
   style,
 }: SummaryCardProps) {
+  const { palette } = useTheme();
   const iconBg =
     tone === 'green'
-      ? Palette.successTint
+      ? palette.successTint
       : tone === 'blue'
-        ? Palette.primaryTint
-        : Palette.surfaceMuted;
+        ? palette.primaryTint
+        : palette.surfaceMuted;
 
   const iconColor =
     tone === 'green'
-      ? Palette.success
+      ? palette.success
       : tone === 'blue'
-        ? Palette.primary
-        : Palette.textSecondary;
+        ? palette.primary
+        : palette.textSecondary;
 
   const valueColor =
-    tone === 'green' ? Palette.success : Palette.textPrimary;
+    tone === 'green' ? palette.success : palette.textPrimary;
 
   return (
-    <View style={[styles.card, CardShadow, style]}>
+    <View
+      style={[
+        styles.card,
+        { backgroundColor: palette.surface, borderColor: palette.border },
+        CardShadow,
+        style,
+      ]}>
       <View style={styles.topRow}>
         <View style={[styles.iconBadge, { backgroundColor: iconBg }]}>
           <MaterialCommunityIcons name={icon} size={20} color={iconColor} />
         </View>
-        <Text style={styles.title} numberOfLines={2}>
+        <Text
+          style={[styles.title, { color: palette.textSecondary }]}
+          numberOfLines={2}>
           {title}
         </Text>
       </View>
 
-      <Text style={[styles.value, { color: valueColor }]} numberOfLines={1} adjustsFontSizeToFit>
+      <Text
+        style={[styles.value, { color: valueColor }]}
+        numberOfLines={1}
+        adjustsFontSizeToFit>
         {value}
       </Text>
 
       {subtitle ? (
-        <Text style={styles.subtitle} numberOfLines={1}>
+        <Text
+          style={[styles.subtitle, { color: palette.textMuted }]}
+          numberOfLines={1}>
           {subtitle}
         </Text>
       ) : null}

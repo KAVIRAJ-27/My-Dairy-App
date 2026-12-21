@@ -33,6 +33,7 @@ import {
   Typography,
 } from '@/constants/theme';
 import { useLanguage } from '@/context/LanguageContext';
+import { useTheme } from '@/context/ThemeContext';
 import {
   persistBillImageLocally,
   validateSupportedBillImage,
@@ -43,6 +44,7 @@ import { createPendingScanDraft } from '@/services/scanDraftStore';
 export default function ScanBillScreen() {
   const router = useRouter();
   const { t } = useLanguage();
+  const { palette } = useTheme();
   const cameraRef = useRef<CameraView | null>(null);
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
 
@@ -316,7 +318,12 @@ export default function ScanBillScreen() {
             </View>
           ) : null}
 
-          <View style={[styles.previewCard, CardShadow]}>
+          <View
+            style={[
+              styles.previewCard,
+              { backgroundColor: palette.surface, borderColor: palette.border },
+              CardShadow,
+            ]}>
             <View style={styles.previewImageFrame}>
               <Image
                 source={{ uri: capturedUri }}

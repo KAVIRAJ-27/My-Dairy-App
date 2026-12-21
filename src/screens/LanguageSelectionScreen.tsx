@@ -22,6 +22,7 @@ import {
   TouchTargets,
 } from '@/constants/theme';
 import { useLanguage } from '@/context/LanguageContext';
+import { useTheme } from '@/context/ThemeContext';
 import { getTranslations, type AppLanguage } from '@/i18n';
 
 const DROP_LOGO_IMAGE = require('../../assets/images/dairy-drop-logo.jpg');
@@ -35,6 +36,7 @@ export default function LanguageSelectionScreen() {
     t,
     setLanguage,
   } = useLanguage();
+  const { palette, isDark } = useTheme();
 
   const [selectedLanguage, setSelectedLanguage] = useState<AppLanguage | null>(null);
   const [saving, setSaving] = useState(false);
@@ -46,9 +48,9 @@ export default function LanguageSelectionScreen() {
 
   if (!isLanguageLoaded) {
     return (
-      <View style={styles.bootContainer}>
-        <StatusBar style="dark" />
-        <ActivityIndicator size="large" color={Palette.primary} />
+      <View style={[styles.bootContainer, { backgroundColor: palette.primaryTint }]}>
+        <StatusBar style={isDark ? 'light' : 'dark'} />
+        <ActivityIndicator size="large" color={palette.primary} />
       </View>
     );
   }
@@ -71,8 +73,8 @@ export default function LanguageSelectionScreen() {
   };
 
   return (
-    <View style={styles.root}>
-      <StatusBar style="dark" />
+    <View style={[styles.root, { backgroundColor: palette.background }]}>
+      <StatusBar style={isDark ? 'light' : 'dark'} />
       <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
         <ScrollView
           contentContainerStyle={styles.scrollContent}
@@ -80,31 +82,45 @@ export default function LanguageSelectionScreen() {
           <View style={styles.innerContainer}>
             {/* Brand Header */}
             <View style={styles.headerBlock}>
-              <View style={[styles.logoShell, CardShadow]}>
+              <View
+                style={[
+                  styles.logoShell,
+                  { borderColor: palette.primaryTintBorder },
+                  CardShadow,
+                ]}>
                 <Image
                   source={DROP_LOGO_IMAGE}
                   style={styles.logoImage}
                   contentFit="cover"
                 />
               </View>
-              <Text style={styles.appName}>{previewT.welcome.appName}</Text>
-              <Text style={styles.trilingualHint}>English · தமிழ் · हिन्दी</Text>
+              <Text style={[styles.appName, { color: palette.primaryDark }]}>
+                {previewT.welcome.appName}
+              </Text>
+              <Text style={[styles.trilingualHint, { color: palette.textSecondary }]}>
+                English · தமிழ் · हिन्दी
+              </Text>
             </View>
 
             {/* Language Selector Card */}
-            <View style={[styles.selectorCard, CardShadow]}>
+            <View
+              style={[
+                styles.selectorCard,
+                { backgroundColor: palette.surface, borderColor: palette.border },
+                CardShadow,
+              ]}>
               <View style={styles.cardHeader}>
-                <View style={styles.iconCircle}>
+                <View style={[styles.iconCircle, { backgroundColor: palette.primaryTint }]}>
                   <MaterialCommunityIcons
                     name="translate"
                     size={22}
-                    color={Palette.primary}
+                    color={palette.primary}
                   />
                 </View>
-                <Text style={styles.title}>
+                <Text style={[styles.title, { color: palette.textPrimary }]}>
                   {previewT.languageOnboarding.title}
                 </Text>
-                <Text style={styles.subtitle}>
+                <Text style={[styles.subtitle, { color: palette.textSecondary }]}>
                   {previewT.languageOnboarding.subtitle}
                 </Text>
               </View>
@@ -122,19 +138,27 @@ export default function LanguageSelectionScreen() {
                       accessibilityLabel={option.nativeLabel}
                       style={({ pressed }) => [
                         styles.optionCard,
-                        isSelected && styles.optionCardSelected,
+                        {
+                          borderColor: isSelected ? palette.primary : palette.border,
+                          backgroundColor: isSelected ? palette.primaryTint : palette.surface,
+                        },
                         pressed && styles.pressed,
                       ]}>
                       <View style={styles.optionTextWrap}>
                         <Text
                           style={[
                             styles.nativeLabel,
-                            isSelected && styles.nativeLabelSelected,
+                            {
+                              color: isSelected
+                                ? palette.primaryDark
+                                : palette.textPrimary,
+                            },
                           ]}>
                           {option.nativeLabel}
                         </Text>
                         {option.englishName !== option.nativeLabel ? (
-                          <Text style={styles.secondaryLabel}>
+                          <Text
+                            style={[styles.secondaryLabel, { color: palette.textSecondary }]}>
                             {option.englishName}
                           </Text>
                         ) : null}
@@ -142,9 +166,21 @@ export default function LanguageSelectionScreen() {
                       <View
                         style={[
                           styles.radioOuter,
-                          isSelected && styles.radioOuterSelected,
+                          {
+                            backgroundColor: palette.surface,
+                            borderColor: isSelected
+                              ? palette.primary
+                              : palette.borderStrong,
+                          },
                         ]}>
-                        {isSelected ? <View style={styles.radioInner} /> : null}
+                        {isSelected ? (
+                          <View
+                            style={[
+                              styles.radioInner,
+                              { backgroundColor: palette.primary },
+                            ]}
+                          />
+                        ) : null}
                       </View>
                     </Pressable>
                   );
@@ -155,7 +191,7 @@ export default function LanguageSelectionScreen() {
             {/* Primary Continue Action */}
             <View style={styles.footerBlock}>
               {!selectedLanguage ? (
-                <Text style={styles.promptHint}>
+                <Text style={[styles.promptHint, { color: palette.textSecondary }]}>
                   {previewT.languageOnboarding.selectPrompt}
                 </Text>
               ) : null}
@@ -167,6 +203,7 @@ export default function LanguageSelectionScreen() {
                 accessibilityLabel={previewT.languageOnboarding.continueBtn}
                 style={({ pressed }) => [
                   styles.continueButton,
+                  { backgroundColor: palette.primary },
                   CardShadow,
                   (!selectedLanguage || saving) && styles.continueButtonDisabled,
                   pressed && selectedLanguage && !saving && styles.pressed,

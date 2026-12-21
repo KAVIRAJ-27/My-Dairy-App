@@ -486,6 +486,12 @@ export const ta: TranslationDictionary = {
     exportData: 'தரவு ஏற்றுமதி',
     farmerCloudStorage: 'விவசாயி சுயவிவரம், கிளவுட் & சேமிப்பு',
     language: 'மொழி',
+    appearance: 'தோற்றம்',
+    themeModes: {
+      system: 'கணினி',
+      light: 'வெளிச்சம்',
+      dark: 'இருள்',
+    },
     aboutApp: 'செயலி பற்றி',
     helpSupport: 'உதவி & ஆதரவு',
     logout: 'வெளியேறு',

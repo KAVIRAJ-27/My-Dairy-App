@@ -16,6 +16,7 @@ import { TrendLineChart } from '@/components/TrendLineChart';
 import { CardShadow, Palette, Radii, Spacing, Typography } from '@/constants/theme';
 import { useDairy } from '@/context/DairyContext';
 import { useLanguage } from '@/context/LanguageContext';
+import { useTheme } from '@/context/ThemeContext';
 import {
   buildAnalyticsChartSeries,
   computeAnalyticsSummary,
@@ -32,6 +33,7 @@ const PERIOD_IDS: AnalyticsPeriod[] = ['this_month', 'last_3_months', 'this_year
 export default function AnalyticsScreen() {
   const router = useRouter();
   const { t, format } = useLanguage();
+  const { palette } = useTheme();
   const {
     records,
     profile,
@@ -82,16 +84,22 @@ export default function AnalyticsScreen() {
   return (
     <ScreenContainer
       header={
-        <View style={styles.whiteHeader}>
+        <View
+          style={[
+            styles.whiteHeader,
+            { backgroundColor: palette.surface, borderBottomColor: palette.border },
+          ]}>
           <View style={styles.headerTitleGroup}>
             <MaterialCommunityIcons
               name="chart-line"
               size={22}
-              color={Palette.primary}
+              color={palette.primary}
             />
-            <Text style={styles.headerTitle}>{t.analytics.headerTitle}</Text>
+            <Text style={[styles.headerTitle, { color: palette.textPrimary }]}>
+              {t.analytics.headerTitle}
+            </Text>
           </View>
-          <Text style={styles.headerSubtitle}>
+          <Text style={[styles.headerSubtitle, { color: palette.textSecondary }]}>
             {format(t.analytics.recordCount, { count: periodRecords.length })}
           </Text>
         </View>
@@ -166,11 +174,18 @@ export default function AnalyticsScreen() {
           ) : (
             <>
               {/* Earnings Trend Card */}
-              <View style={[styles.chartCard, CardShadow]}>
-                <Text style={styles.cardHeading}>{earningsCardTitle}</Text>
+              <View
+                style={[
+                  styles.chartCard,
+                  { backgroundColor: palette.surface, borderColor: palette.border },
+                  CardShadow,
+                ]}>
+                <Text style={[styles.cardHeading, { color: palette.textPrimary }]}>
+                  {earningsCardTitle}
+                </Text>
 
                 <View style={styles.earningsTopRow}>
-                  <Text style={styles.bigEarnings}>
+                  <Text style={[styles.bigEarnings, { color: palette.primaryDark }]}>
                     {formatCurrency(
                       periodAnalytics.totalEarnings,
                       profile.currencySymbol
@@ -232,21 +247,32 @@ export default function AnalyticsScreen() {
               </View>
 
               {/* Milk Quality Trend Card (Fat green & SNF blue) */}
-              <View style={[styles.chartCard, CardShadow]}>
+              <View
+                style={[
+                  styles.chartCard,
+                  { backgroundColor: palette.surface, borderColor: palette.border },
+                  CardShadow,
+                ]}>
                 <View style={styles.qualityHeaderRow}>
-                  <Text style={styles.cardHeading}>{t.analytics.milkQualityTrend}</Text>
+                  <Text style={[styles.cardHeading, { color: palette.textPrimary }]}>
+                    {t.analytics.milkQualityTrend}
+                  </Text>
                   <View style={styles.legendRow}>
                     <View style={styles.legendItem}>
                       <View
-                        style={[styles.legendDot, { backgroundColor: Palette.success }]}
+                        style={[styles.legendDot, { backgroundColor: palette.success }]}
                       />
-                      <Text style={styles.legendLabel}>{t.analytics.fat}</Text>
+                      <Text style={[styles.legendLabel, { color: palette.textSecondary }]}>
+                        {t.analytics.fat}
+                      </Text>
                     </View>
                     <View style={styles.legendItem}>
                       <View
-                        style={[styles.legendDot, { backgroundColor: Palette.primary }]}
+                        style={[styles.legendDot, { backgroundColor: palette.primary }]}
                       />
-                      <Text style={styles.legendLabel}>{t.analytics.snf}</Text>
+                      <Text style={[styles.legendLabel, { color: palette.textSecondary }]}>
+                        {t.analytics.snf}
+                      </Text>
                     </View>
                   </View>
                 </View>

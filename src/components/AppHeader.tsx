@@ -5,6 +5,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Palette, Radii, Spacing, TouchTargets, Typography } from '@/constants/theme';
 import { useLanguage } from '@/context/LanguageContext';
+import { useTheme } from '@/context/ThemeContext';
 
 interface AppHeaderProps {
   title: string;
@@ -25,6 +26,7 @@ export function AppHeader({
 }: AppHeaderProps) {
   const router = useRouter();
   const { t } = useLanguage();
+  const { palette } = useTheme();
   const isBlue = variant === 'blue';
 
   const handleBack = () => {
@@ -40,7 +42,17 @@ export function AppHeader({
   };
 
   return (
-    <View style={[styles.container, isBlue ? styles.blueContainer : styles.whiteContainer]}>
+    <View
+      style={[
+        styles.container,
+        isBlue
+          ? { backgroundColor: palette.headerBg }
+          : {
+              backgroundColor: palette.surface,
+              borderBottomWidth: 1,
+              borderBottomColor: palette.border,
+            },
+      ]}>
       <View style={styles.leftRow}>
         {showBack ? (
           <Pressable
@@ -49,13 +61,15 @@ export function AppHeader({
             accessibilityLabel={t.common.goBack}
             style={({ pressed }) => [
               styles.backButton,
-              isBlue ? styles.backButtonBlue : styles.backButtonWhite,
+              isBlue
+                ? styles.backButtonBlue
+                : { backgroundColor: palette.primaryTint },
               pressed && styles.pressed,
             ]}>
             <MaterialCommunityIcons
               name="arrow-left"
               size={22}
-              color={isBlue ? Palette.white : Palette.primary}
+              color={isBlue ? palette.white : palette.primary}
             />
           </Pressable>
         ) : null}
@@ -63,13 +77,23 @@ export function AppHeader({
         <View style={styles.titleBlock}>
           <Text
             numberOfLines={1}
-            style={[styles.title, isBlue ? styles.titleLight : styles.titleDark]}>
+            style={[
+              styles.title,
+              { color: isBlue ? palette.white : palette.textPrimary },
+            ]}>
             {title}
           </Text>
           {subtitle ? (
             <Text
               numberOfLines={1}
-              style={[styles.subtitle, isBlue ? styles.subtitleLight : styles.subtitleDark]}>
+              style={[
+                styles.subtitle,
+                {
+                  color: isBlue
+                    ? 'rgba(255, 255, 255, 0.85)'
+                    : palette.textSecondary,
+                },
+              ]}>
               {subtitle}
             </Text>
           ) : null}

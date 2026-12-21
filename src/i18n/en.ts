@@ -485,6 +485,12 @@ export const en = {
     exportData: 'Export Data',
     farmerCloudStorage: 'Farmer Profile, Cloud & Storage',
     language: 'Language',
+    appearance: 'Appearance',
+    themeModes: {
+      system: 'System',
+      light: 'Light',
+      dark: 'Dark',
+    },
     aboutApp: 'About App',
     helpSupport: 'Help & Support',
     logout: 'Logout',
