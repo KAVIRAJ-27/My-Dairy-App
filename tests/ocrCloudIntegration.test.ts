@@ -1,4 +1,7 @@
 import {
+  getCloudOcrServiceUrl,
+  isCloudOcrConfigured,
+  isValidPaddleStructureResponse,
   mapPaddleStructureResponseToExtraction,
   type PaddleStructureApiResponse,
 } from '../src/services/paddleOcrMapper.ts';
@@ -197,6 +200,101 @@ assertEqual(
   JSON.stringify(mapped.preprocessingApplied),
   JSON.stringify(['exif_orientation_normalize', 'edge_preserving_denoise']),
   'Preprocessing steps merged'
+);
+
+// Cloud OCR URL security checks (HTTPS enforced for remote hosts; HTTP allowed for local dev)
+const prevOcrUrl = process.env.EXPO_PUBLIC_OCR_SERVICE_URL;
+try {
+  delete process.env.EXPO_PUBLIC_OCR_SERVICE_URL;
+  assertEqual(getCloudOcrServiceUrl(), null, 'Unset OCR URL returns null');
+  assertEqual(isCloudOcrConfigured(), false, 'Unset OCR URL is not configured');
+
+  process.env.EXPO_PUBLIC_OCR_SERVICE_URL = 'https://my-dairy-ocr.onrender.com///';
+  assertEqual(
+    getCloudOcrServiceUrl(),
+    'https://my-dairy-ocr.onrender.com',
+    'HTTPS production URL accepted and trimmed'
+  );
+  assertEqual(isCloudOcrConfigured(), true, 'HTTPS production URL configured');
+
+  process.env.EXPO_PUBLIC_OCR_SERVICE_URL = 'http://my-dairy-ocr.onrender.com';
+  assertEqual(
+    getCloudOcrServiceUrl(),
+    null,
+    'Plain HTTP rejected for public production host'
+  );
+
+  process.env.EXPO_PUBLIC_OCR_SERVICE_URL = 'http://192.168.1.25:8000/';
+  assertEqual(
+    getCloudOcrServiceUrl(),
+    'http://192.168.1.25:8000',
+    'LAN HTTP allowed for local device dev testing'
+  );
+
+  process.env.EXPO_PUBLIC_OCR_SERVICE_URL = 'http://10.0.2.2:8000';
+  assertEqual(
+    getCloudOcrServiceUrl(),
+    'http://10.0.2.2:8000',
+    'Android emulator HTTP allowed for local testing'
+  );
+
+  process.env.EXPO_PUBLIC_OCR_SERVICE_URL = 'http://localhost:8000';
+  assertEqual(
+    getCloudOcrServiceUrl(),
+    'http://localhost:8000',
+    'Localhost HTTP allowed for local testing'
+  );
+
+  process.env.EXPO_PUBLIC_OCR_SERVICE_URL = 'not-a-valid-url';
+  assertEqual(getCloudOcrServiceUrl(), null, 'Malformed URL rejected');
+} finally {
+  if (prevOcrUrl === undefined) {
+    delete process.env.EXPO_PUBLIC_OCR_SERVICE_URL;
+  } else {
+    process.env.EXPO_PUBLIC_OCR_SERVICE_URL = prevOcrUrl;
+  }
+}
+
+// Cloud OCR response schema validation (protects automatic on-device fallback)
+assertEqual(
+  isValidPaddleStructureResponse(sampleApiResponse),
+  true,
+  'Valid PP-StructureV3 payload passes schema guard'
+);
+assertEqual(isValidPaddleStructureResponse(null), false, 'Null payload rejected');
+assertEqual(isValidPaddleStructureResponse([]), false, 'Array payload rejected');
+assertEqual(
+  isValidPaddleStructureResponse({ ...sampleApiResponse, fields: null }),
+  false,
+  'Missing fields object rejected'
+);
+assertEqual(
+  isValidPaddleStructureResponse({ ...sampleApiResponse, raw_text: 123 }),
+  false,
+  'Non-string raw_text rejected'
+);
+assertEqual(
+  isValidPaddleStructureResponse({ ...sampleApiResponse, is_likely_dairy_bill: 'yes' }),
+  false,
+  'Non-boolean is_likely_dairy_bill rejected'
+);
+assertEqual(
+  isValidPaddleStructureResponse({ ...sampleApiResponse, recognized_line_count: Number.NaN }),
+  false,
+  'NaN line count rejected'
+);
+assertEqual(
+  isValidPaddleStructureResponse({
+    ...sampleApiResponse,
+    fields: { ...sampleApiResponse.fields, milk_quantity: 5.0 },
+  }),
+  false,
+  'Primitive field entry rejected'
+);
+assertEqual(
+  isValidPaddleStructureResponse({ ...sampleApiResponse, warnings: [123] }),
+  false,
+  'Invalid warnings array rejected'
 );
 
 console.log('ALL_CLOUD_OCR_MAPPING_TESTS_PASSED');

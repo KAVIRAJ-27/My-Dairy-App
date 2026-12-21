@@ -24,9 +24,14 @@ class Settings(BaseSettings):
     supabase_anon_key: str = ""
     cors_allowed_origins: str = "http://localhost:8081,http://localhost:19006,https://kaviraj-27.github.io"
 
-    # Upload & Timeout Limits
+    # Upload, Timeout & Rate Limits
     max_upload_bytes: int = Field(default=10 * 1024 * 1024, ge=1024)
     ocr_timeout_seconds: float = Field(default=45.0, ge=5.0, le=300.0)
+    rate_limit_rpm: int = Field(default=30, ge=1, le=600)
+
+    # Logging & Startup
+    log_format: Literal["json", "text"] = "json"
+    ocr_warmup_on_startup: bool = False
 
     # PaddleOCR PP-StructureV3 Settings
     ocr_device: str = "cpu"

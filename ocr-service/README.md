@@ -54,6 +54,14 @@ SUPABASE_ANON_KEY=YOUR_SUPABASE_PUBLISHABLE_KEY
 # Optional static key for automated tests / server callers (never embed in mobile APK)
 OCR_API_KEY=
 
+# Security, limits & structured logging
+CORS_ALLOWED_ORIGINS=http://localhost:8081,http://localhost:19006,https://kaviraj-27.github.io
+MAX_UPLOAD_BYTES=10485760
+OCR_TIMEOUT_SECONDS=45.0
+RATE_LIMIT_RPM=30
+LOG_FORMAT=json
+OCR_WARMUP_ON_STARTUP=false
+
 # PaddleOCR PP-StructureV3 configuration
 OCR_DEVICE=cpu
 OCR_MODEL_PROFILE=fast
@@ -61,7 +69,6 @@ OCR_USE_TABLE_RECOGNITION=true
 OCR_USE_DOC_ORIENTATION=true
 OCR_USE_TEXTLINE_ORIENTATION=false
 OCR_ENABLE_TAMIL_FALLBACK=false
-OCR_TIMEOUT_SECONDS=45.0
 ```
 
 Never commit `.env` or real keys to Git.
@@ -133,8 +140,49 @@ docker run -d \
 
 For production cloud hosting (Cloud Run, Fly.io, Railway, Render, EC2/VM):
 - Provision at least **2 vCPU / 4 GB RAM** for PP-StructureV3 CPU inference (or GPU for sub-second `accurate` server models).
-- Put HTTPS/TLS in front of port `8000`.
+- Put HTTPS/TLS in front of port `8000` (Render terminates HTTPS automatically).
 - Keep `OCR_REQUIRE_AUTH=true` with `SUPABASE_URL` and `SUPABASE_ANON_KEY` configured.
+- Keep `--workers 1` so PP-StructureV3 model memory is never duplicated across worker processes.
+
+### Deploying to Render (Blueprint: `render.yaml`)
+
+Empirically measured footprint for `PP-StructureV3` (`OCR_MODEL_PROFILE=fast`, CPU):
+
+| Metric | Measured Value |
+|---|---|
+| 10 cached PP-StructureV3 model weights | `886.7 MB` on disk |
+| Python virtual environment / dependencies | `1,037.8 MB` on disk |
+| Active working set RAM (RSS) | `2,121.1 MB` (`2,153.6 MB` peak) |
+| Private committed memory | `3,349.4 MB` |
+| Cold model load + first scan (CPU) | `52–84 s` (first-ever run also downloads weights) |
+| Warm single-bill inference (CPU) | `~17.6 s` |
+
+Render Web Service compute plan compatibility (compute billed separately from workspace plan):
+
+| Render Plan | Plan ID | vCPU | RAM | Monthly Cost | PP-StructureV3 Fit |
+|---|---|---|---|---|---|
+| Free | `free` | 0.1 | 512 MB | `$0` | **Incompatible (OOM)** |
+| Starter | `0.5c-512mb` | 0.5 | 512 MB | `$7` | **Incompatible (OOM)** |
+| Standard | `1c-2g` | 1 | 2 GB | `$25` | **High OOM risk** (`peak 2.15 GB > 2 GB`) |
+| **Pro** | `2c-4g` | 2 | 4 GB | `$85` | **Minimum safe tier** |
+
+Steps to deploy using the root [`render.yaml`](../render.yaml) Blueprint:
+
+1. In the Render Dashboard, choose **New + → Blueprint** and connect `KAVIRAJ-27/My-Dairy-App`.
+2. Review the `my-dairy-ocr` service (`rootDir: ocr-service`, Docker runtime, `healthCheckPath: /health`, `plan: pro`).
+3. Supply the two prompted secret/config env vars:
+   - `SUPABASE_URL` (your Supabase project URL)
+   - `SUPABASE_ANON_KEY` (your Supabase publishable/anon key — **never** the service-role key)
+4. Wait for the Docker build & deploy to report **Live**, then confirm `GET https://<your-service>.onrender.com/health` returns `{"status":"ok",...}`.
+5. Set the live HTTPS URL in the Expo EAS `preview` environment (never using plain `http://` for public hosts):
+   ```bash
+   npx eas-cli env:create --environment preview --name EXPO_PUBLIC_OCR_SERVICE_URL --value https://<your-service>.onrender.com
+   ```
+6. Rebuild the Android APK with `npx eas-cli build --platform android --profile preview --non-interactive`.
+
+> **Note on HTTPS & Privacy:** The mobile app enforces `https://` for all non-local `EXPO_PUBLIC_OCR_SERVICE_URL` hosts (plain `http://` is permitted only for local development IPs such as `localhost`, `10.0.2.2`, and private LAN addresses). Uploaded bill photos are compressed to `<= 500 KB`, processed in memory only, never stored permanently on the OCR server, and automatically fall back to on-device ML Kit / Apple Vision OCR if the cloud service is offline, slow, or unconfigured.
+
+> **Lower-cost note:** If `$85/mo` on Render Pro exceeds your budget, options include running a smaller **PP-OCRv5 detection+recognition-only** mode (without the heavy layout/table models) on a smaller container, or hosting on a pay-per-request serverless container / personal 4 GB VPS while keeping on-device OCR fallback active.
 
 ---
 

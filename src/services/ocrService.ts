@@ -4,6 +4,11 @@ import { Platform } from 'react-native';
 
 import { parseDairyBillText } from '@/services/billParser';
 import {
+  cleanupCompressedTempImage,
+  compressBillImageForUpload,
+  type BillImageCompressionResult,
+} from '@/services/imageCompressor';
+import {
   cleanupOcrTempFiles,
   createCenterFocusOcrVariant,
   createRotatedOcrVariant,
@@ -13,6 +18,7 @@ import { validateSupportedBillImage } from '@/services/imageStorage';
 import {
   getCloudOcrServiceUrl,
   isCloudOcrConfigured,
+  isValidPaddleStructureResponse,
   mapPaddleStructureResponseToExtraction,
   type PaddleStructureApiResponse,
   type PaddleStructureFieldPayload,
@@ -23,13 +29,14 @@ import type { OcrBillExtraction } from '@/types/ocr';
 export {
   getCloudOcrServiceUrl,
   isCloudOcrConfigured,
+  isValidPaddleStructureResponse,
   mapPaddleStructureResponseToExtraction,
   parseDairyBillText,
   type PaddleStructureApiResponse,
   type PaddleStructureFieldPayload,
 };
 
-const CLOUD_OCR_TIMEOUT_MS = 35_000;
+const CLOUD_OCR_TIMEOUT_MS = 45_000;
 
 function normalizeImagePathForExtractor(uri: string): string {
   if (uri.startsWith('file://')) {
@@ -192,6 +199,8 @@ async function isNetworkOnline(): Promise<boolean> {
 /**
  * Calls the authenticated PaddleOCR PP-StructureV3 FastAPI endpoint using the
  * signed-in farmer's Supabase access token (no static secrets shipped in APK).
+ * Compresses large camera uploads to <= 500 KB while preserving the caller's
+ * original local image file untouched for on-device OCR fallback and review.
  */
 export async function runCloudPaddleOcr(
   imageUri: string,
@@ -213,14 +222,11 @@ export async function runCloudPaddleOcr(
     throw new Error('OFFLINE_NETWORK');
   }
 
-  const tempFilesToCleanup: string[] = [];
+  let compressed: BillImageCompressionResult | null = null;
 
   try {
-    onProgress?.('Preparing image for reading...');
-    const normalized = await prepareNormalizedOcrImage(imageUri);
-    if (normalized.isTemporary) {
-      tempFilesToCleanup.push(normalized.uri);
-    }
+    onProgress?.('Compressing image for upload...');
+    compressed = await compressBillImageForUpload(imageUri);
 
     const headers: Record<string, string> = {};
     if (supabase) {
@@ -232,18 +238,23 @@ export async function runCloudPaddleOcr(
     }
 
     const formData = new FormData();
-    const ext = imageCheck.extension || 'jpg';
+    const uploadExt = compressed.extension || imageCheck.extension || 'jpg';
     const uploadMime =
-      ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
+      compressed.contentType ||
+      (uploadExt === 'png'
+        ? 'image/png'
+        : uploadExt === 'webp'
+          ? 'image/webp'
+          : 'image/jpeg');
 
     if (Platform.OS === 'web') {
-      const blobResp = await fetch(normalized.uri);
+      const blobResp = await fetch(compressed.uri);
       const blob = await blobResp.blob();
-      formData.append('file', blob, `milk-bill.${ext}`);
+      formData.append('file', blob, `milk-bill.${uploadExt}`);
     } else {
       formData.append('file', {
-        uri: normalized.uri,
-        name: `milk-bill.${ext}`,
+        uri: compressed.uri,
+        name: `milk-bill.${uploadExt}`,
         type: uploadMime,
       } as unknown as Blob);
     }
@@ -264,6 +275,11 @@ export async function runCloudPaddleOcr(
         body: formData,
         signal: controller.signal,
       });
+    } catch (fetchErr) {
+      if (fetchErr instanceof Error && fetchErr.name === 'AbortError') {
+        throw new Error('Cloud OCR request timed out.');
+      }
+      throw new Error('Unable to reach the cloud OCR service.');
     } finally {
       clearTimeout(timeoutId);
     }
@@ -271,9 +287,9 @@ export async function runCloudPaddleOcr(
     if (!response.ok) {
       let detail = `HTTP ${response.status}`;
       try {
-        const errJson = (await response.json()) as { detail?: string };
-        if (errJson?.detail) {
-          detail = errJson.detail;
+        const errJson = (await response.json()) as { detail?: unknown };
+        if (typeof errJson?.detail === 'string' && errJson.detail.trim()) {
+          detail = errJson.detail.trim();
         }
       } catch {
         // Keep generic HTTP status code detail.
@@ -281,10 +297,20 @@ export async function runCloudPaddleOcr(
       throw new Error(`Cloud OCR request failed (${detail}).`);
     }
 
-    const payload = (await response.json()) as PaddleStructureApiResponse;
-    return mapPaddleStructureResponseToExtraction(payload, normalized.appliedSteps);
+    let payload: unknown;
+    try {
+      payload = await response.json();
+    } catch {
+      throw new Error('Invalid response received from cloud OCR service.');
+    }
+
+    if (!isValidPaddleStructureResponse(payload)) {
+      throw new Error('Invalid response received from cloud OCR service.');
+    }
+
+    return mapPaddleStructureResponseToExtraction(payload, compressed.appliedSteps);
   } finally {
-    await cleanupOcrTempFiles(tempFilesToCleanup);
+    await cleanupCompressedTempImage(compressed);
   }
 }
 

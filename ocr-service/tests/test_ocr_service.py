@@ -15,11 +15,15 @@ from app.table_extractor import (
 )
 
 
-def _make_jpeg_bytes(width: int = 320, height: int = 480) -> bytes:
+def _make_image_bytes(fmt: str = "JPEG", width: int = 320, height: int = 480) -> bytes:
     buf = io.BytesIO()
     img = Image.new("RGB", (width, height), color=(245, 248, 252))
-    img.save(buf, format="JPEG")
+    img.save(buf, format=fmt)
     return buf.getvalue()
+
+
+def _make_jpeg_bytes(width: int = 320, height: int = 480) -> bytes:
+    return _make_image_bytes("JPEG", width, height)
 
 
 def _lines_from_texts(texts: list[str]):
@@ -396,3 +400,177 @@ def test_hindi_and_tamil_labels_and_swapped_rate_guard():
     assert s_fields.rate_per_litre.needs_review is True
     assert s_fields.total_amount.needs_review is True
     assert any("Rate per Litre" in w for w in s_warn)
+
+
+def test_fastapi_formats_headers_rate_limit_timeout_and_sanitization(monkeypatch):
+    import json
+    import logging
+    import time
+
+    from app import main as main_mod
+    from app.config import get_settings
+
+    # 1. JSON log formatter allowlist drops sensitive fields
+    formatter = main_mod._JsonLogFormatter()
+    rec = logging.LogRecord(
+        name="my_dairy_ocr",
+        level=logging.INFO,
+        pathname="",
+        lineno=0,
+        msg="OCR scan complete",
+        args=(),
+        exc_info=None,
+    )
+    rec.event = "ocr_scan_complete"
+    rec.time_ms = 123
+    rec.raw_text = "SECRET FARMER NAME 9999"
+    rec.farmer_name = "Should Never Log"
+    parsed_log = json.loads(formatter.format(rec))
+    assert parsed_log["event"] == "ocr_scan_complete"
+    assert parsed_log["time_ms"] == 123
+    assert "raw_text" not in parsed_log
+    assert "farmer_name" not in parsed_log
+
+    # 2. PNG, WebP, empty file, corrupt image, large image, headers, and rate limit (429)
+    test_settings = Settings(
+        ocr_require_auth=True,
+        ocr_api_key="test-key-prod",
+        max_upload_bytes=120_000,
+        rate_limit_rpm=2,
+        ocr_timeout_seconds=5.0,
+        log_format="json",
+    )
+    monkeypatch.setattr(main_mod, "get_settings", lambda: test_settings)
+
+    app = create_app(custom_engine=_FakeOcrEngine())
+    app.dependency_overrides[get_settings] = lambda: test_settings
+    client = TestClient(app)
+
+    root = client.get("/")
+    assert root.status_code == 200
+    assert root.json()["health"] == "/health"
+    assert "x-request-id" in root.headers
+    assert root.headers.get("x-content-type-options") == "nosniff"
+
+    # Empty file rejected with 400
+    empty_resp = client.post(
+        "/api/v1/ocr/scan-milk-bill",
+        headers={"X-API-Key": "test-key-prod", "X-Request-ID": "req-empty-1"},
+        files={"file": ("empty.jpg", b"", "image/jpeg")},
+    )
+    assert empty_resp.status_code == 400
+    assert empty_resp.headers.get("x-request-id") == "req-empty-1"
+    assert empty_resp.headers.get("cache-control") == "no-store"
+
+    # Corrupt JPEG rejected with 400 (rate-limit bucket consumed: 1/2)
+    corrupt_resp = client.post(
+        "/api/v1/ocr/scan-milk-bill",
+        headers={"X-API-Key": "test-key-prod"},
+        files={"file": ("corrupt.jpg", b"\xff\xd8\xffcorrupt", "image/jpeg")},
+    )
+    assert corrupt_resp.status_code == 400
+
+    # 3rd request within 1 minute hits rate limit 429 + Retry-After
+    limited = client.post(
+        "/api/v1/ocr/scan-milk-bill",
+        headers={"X-API-Key": "test-key-prod"},
+        files={"file": ("bill.png", _make_image_bytes("PNG"), "image/png")},
+    )
+    assert limited.status_code == 429
+    assert int(limited.headers.get("retry-after", "0")) >= 1
+
+    # Fresh app instance with higher RPM to verify PNG, WebP, and large-image preprocessing
+    ok_settings = Settings(
+        ocr_require_auth=True,
+        ocr_api_key="test-key-prod",
+        max_upload_bytes=1_000_000,
+        rate_limit_rpm=20,
+        ocr_timeout_seconds=5.0,
+    )
+    monkeypatch.setattr(main_mod, "get_settings", lambda: ok_settings)
+    app_ok = create_app(custom_engine=_FakeOcrEngine())
+    app_ok.dependency_overrides[get_settings] = lambda: ok_settings
+    client_ok = TestClient(app_ok)
+
+    png_resp = client_ok.post(
+        "/api/v1/ocr/scan-milk-bill",
+        headers={"X-API-Key": "test-key-prod"},
+        files={"file": ("bill.png", _make_image_bytes("PNG"), "image/png")},
+    )
+    assert png_resp.status_code == 200
+    assert png_resp.headers.get("cache-control") == "no-store"
+
+    webp_resp = client_ok.post(
+        "/api/v1/ocr/scan-milk-bill",
+        headers={"X-API-Key": "test-key-prod"},
+        files={"file": ("bill.webp", _make_image_bytes("WEBP"), "image/webp")},
+    )
+    assert webp_resp.status_code == 200
+
+    large_jpg = _make_image_bytes("JPEG", width=2400, height=1600)
+    large_resp = client_ok.post(
+        "/api/v1/ocr/scan-milk-bill",
+        headers={"X-API-Key": "test-key-prod"},
+        files={"file": ("large.jpg", large_jpg, "image/jpeg")},
+    )
+    assert large_resp.status_code == 200
+    assert "downscale_1440px" in large_resp.json()["preprocessing_applied"]
+    assert max(large_resp.json()["metadata"]["processed_size"]) == 1440
+
+    # 3. Internal OCR exception is sanitized (no internal stack or message leaked)
+    class _CrashingEngine:
+        is_ready = True
+
+        def run_structure_ocr(self, image_bgr, enable_tamil=False):
+            raise RuntimeError("sensitive internal path /secret/db")
+
+    app_err = create_app(custom_engine=_CrashingEngine())
+    app_err.dependency_overrides[get_settings] = lambda: ok_settings
+    client_err = TestClient(app_err, raise_server_exceptions=False)
+    err_resp = client_err.post(
+        "/api/v1/ocr/scan-milk-bill",
+        headers={"X-API-Key": "test-key-prod"},
+        files={"file": ("bill.jpg", _make_jpeg_bytes(), "image/jpeg")},
+    )
+    assert err_resp.status_code == 500
+    assert "sensitive internal path" not in err_resp.text
+    assert err_resp.json()["detail"] == "OCR engine encountered an error while reading this bill image."
+
+    # 4. Timeout handling returns 504
+    class _SlowEngine:
+        is_ready = True
+
+        def run_structure_ocr(self, image_bgr, enable_tamil=False):
+            time.sleep(0.35)
+            return RawStructureResult()
+
+    slow_settings = Settings(
+        ocr_require_auth=True,
+        ocr_api_key="test-key-prod",
+        ocr_timeout_seconds=0.1,  # bypassed via model_construct below
+    ) if False else Settings.model_construct(
+        app_name="test",
+        app_version="1.0.0",
+        ocr_require_auth=True,
+        ocr_api_key="test-key-prod",
+        supabase_url="",
+        supabase_anon_key="",
+        cors_allowed_origins="",
+        max_upload_bytes=1_000_000,
+        ocr_timeout_seconds=0.1,
+        rate_limit_rpm=20,
+        log_format="json",
+        ocr_warmup_on_startup=False,
+        ocr_model_profile="fast",
+        ocr_device="cpu",
+    )
+    monkeypatch.setattr(main_mod, "get_settings", lambda: slow_settings)
+    app_slow = create_app(custom_engine=_SlowEngine())
+    app_slow.dependency_overrides[get_settings] = lambda: slow_settings
+    client_slow = TestClient(app_slow)
+    slow_resp = client_slow.post(
+        "/api/v1/ocr/scan-milk-bill",
+        headers={"X-API-Key": "test-key-prod"},
+        files={"file": ("bill.jpg", _make_jpeg_bytes(), "image/jpeg")},
+    )
+    assert slow_resp.status_code == 504

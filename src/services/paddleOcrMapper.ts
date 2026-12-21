@@ -57,6 +57,28 @@ export interface PaddleStructureApiResponse {
   recognized_line_count: number;
 }
 
+function isLocalHttpDevHost(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  if (
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host === '::1' ||
+    host === '[::1]'
+  ) {
+    return true;
+  }
+  const ipv4Match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (!ipv4Match) {
+    return false;
+  }
+  const a = Number(ipv4Match[1]);
+  const b = Number(ipv4Match[2]);
+  if (a === 10) return true; // includes Android emulator 10.0.2.2 and private LAN
+  if (a === 192 && b === 168) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  return false;
+}
+
 export function getCloudOcrServiceUrl(): string | null {
   const raw = process.env.EXPO_PUBLIC_OCR_SERVICE_URL?.trim() ?? '';
   if (!raw) {
@@ -64,10 +86,13 @@ export function getCloudOcrServiceUrl(): string | null {
   }
   try {
     const parsed = new URL(raw);
-    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-      return null;
+    if (parsed.protocol === 'https:') {
+      return raw.replace(/\/+$/, '');
     }
-    return raw.replace(/\/+$/, '');
+    if (parsed.protocol === 'http:' && isLocalHttpDevHost(parsed.hostname)) {
+      return raw.replace(/\/+$/, '');
+    }
+    return null;
   } catch {
     return null;
   }
@@ -75,6 +100,90 @@ export function getCloudOcrServiceUrl(): string | null {
 
 export function isCloudOcrConfigured(): boolean {
   return getCloudOcrServiceUrl() !== null;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+const OPTIONAL_FIELD_KEYS = [
+  'farmer_name',
+  'farmer_id',
+  'society_name',
+  'society_id',
+  'bill_number',
+  'date',
+  'session',
+  'milk_type',
+  'milk_quantity',
+  'fat_percentage',
+  'snf_percentage',
+  'protein_percentage',
+  'water_percentage',
+  'rate_per_litre',
+  'gross_amount',
+  'deductions_amount',
+  'total_amount',
+] as const;
+
+export function isValidPaddleStructureResponse(
+  payload: unknown
+): payload is PaddleStructureApiResponse {
+  if (!isPlainObject(payload)) return false;
+  if (typeof payload.raw_text !== 'string') return false;
+  if (typeof payload.is_likely_dairy_bill !== 'boolean') return false;
+  if (
+    typeof payload.recognized_line_count !== 'number' ||
+    !Number.isFinite(payload.recognized_line_count)
+  ) {
+    return false;
+  }
+  if (
+    typeof payload.format_confidence !== 'number' ||
+    !Number.isFinite(payload.format_confidence)
+  ) {
+    return false;
+  }
+  if (!isPlainObject(payload.fields)) return false;
+
+  for (const key of OPTIONAL_FIELD_KEYS) {
+    const entry = payload.fields[key];
+    if (entry !== undefined && !isPlainObject(entry)) {
+      return false;
+    }
+  }
+
+  if (
+    payload.warnings !== undefined &&
+    (!Array.isArray(payload.warnings) ||
+      !payload.warnings.every((item) => typeof item === 'string'))
+  ) {
+    return false;
+  }
+
+  if (
+    payload.preprocessing_applied !== undefined &&
+    (!Array.isArray(payload.preprocessing_applied) ||
+      !payload.preprocessing_applied.every((item) => typeof item === 'string'))
+  ) {
+    return false;
+  }
+
+  if (
+    payload.fields.extra_identifiers !== undefined &&
+    !isPlainObject(payload.fields.extra_identifiers)
+  ) {
+    return false;
+  }
+
+  if (
+    payload.fields.extra_quality_metrics !== undefined &&
+    !isPlainObject(payload.fields.extra_quality_metrics)
+  ) {
+    return false;
+  }
+
+  return true;
 }
 
 function mapTierToConfidence(tier: ConfidenceTier): FieldConfidence {

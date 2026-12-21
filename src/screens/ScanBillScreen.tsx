@@ -65,6 +65,7 @@ export default function ScanBillScreen() {
 
   const translateOcrStage = (stage: string): string => {
     if (stage === 'Preparing image for reading...') return t.scan.progressPreparing;
+    if (stage === 'Compressing image for upload...') return t.scan.progressCompressing;
     if (stage === 'Reading bill layout with AI OCR...') return t.scan.progressCloudAi;
     if (stage === 'Cloud OCR unavailable — reading on-device...') return t.scan.progressCloudFallback;
     if (stage === 'Reading printed bill text (Pass 1)...') return t.scan.progressPass1;
@@ -369,7 +370,9 @@ export default function ScanBillScreen() {
                   ? t.scan.ocrButtonWebOnly
                   : isExtractingOcr
                     ? t.scan.ocrButtonExtracting
-                    : t.scan.ocrButtonExtract
+                    : scanError
+                      ? t.scan.ocrButtonRetry
+                      : t.scan.ocrButtonExtract
               }
               icon="text-recognition"
               variant="success"
